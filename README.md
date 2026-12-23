@@ -1,0 +1,71 @@
+# Miqat
+
+Miqat is a calm, lightweight Windows prayer companion for local prayer times, prayer alerts, Adhan sounds, Iqamah reminders, Dhikr reminders, and an optional taskbar countdown.
+
+![Miqat brand mark](Miqat-brand-mark.png)
+
+## Features
+
+- Location search with type-to-filter country and city selection
+- Multiple Aladhan calculation profiles, including MWL, Umm al-Qura, Karachi, ISNA, Egypt, Tehran, Gulf Region, Kuwait, Qatar, Singapore, and Turkey
+- Fajr, Sunrise, Dhuhr, Asr, Maghrib, and Isha schedule
+- Optional reminder before prayer and alert at prayer time
+- Adhan/notification sound selection and volume control
+- Iqamah and Dhikr reminders
+- Arabic and English interface with multiple themes
+- Background operation and optional Windows startup
+- Windows installer and GitHub release updates
+
+## Install
+
+Run this in PowerShell to install the latest published Windows release:
+
+```powershell
+irm https://raw.githubusercontent.com/MakaVeli2202/Miqat/main/install.ps1 | iex
+```
+
+To install a specific release:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/MakaVeli2202/Miqat/main/install.ps1))) -Version v1.5.1
+```
+
+The installer is per-user and does not require administrator privileges. Releases are published on the [GitHub Releases page](https://github.com/MakaVeli2202/Miqat/releases).
+
+## Run from source
+
+Windows and Python 3.15 x64 are recommended.
+
+```powershell
+py -3.15 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+Run the test suite with:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -v
+```
+
+## Build a Windows release
+
+Install [Inno Setup](https://jrsoftware.org/isinfo.php), then run:
+
+```powershell
+.\.venv\Scripts\python.exe build_release.py --tag v1.5.1 --repo MakaVeli2202/Miqat --iscc ISCC.exe
+```
+
+GitHub Actions builds and attaches `Miqat-Setup.exe`, `Miqat-Windows.zip`, and `Miqat-Source.zip` whenever a non-prerelease GitHub release is published.
+
+## Data and privacy
+
+Prayer times are requested from the [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api) using the selected location and calculation profile. Preferences are stored locally under `%LOCALAPPDATA%\PrayerDesk`.
+
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Bug reports and feature requests belong in [GitHub Issues](https://github.com/MakaVeli2202/Miqat/issues).
+
+## License and assets
+
+The source code is licensed under [MIT](LICENSE). Third-party artwork, fonts, audio, and location data retain their respective licenses; see `build/notices` before redistribution.

@@ -1,0 +1,1 @@
+The MIT license in Salati-MIT.txt covers the original Salati source code and scripts only. It grants no rights to third-party software, names, artwork, fonts, geographic data, recordings or other media. See the separate notices and Readme-AR.txt.
