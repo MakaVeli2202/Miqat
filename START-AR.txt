@@ -1,0 +1,51 @@
+﻿صلاتي 1.5.1 | المصدر البرمجي لويندوز x64
+
+لرفع المشروع وتفعيل التحديثات التلقائية عبر GitHub افتح README.md.
+
+البداية
+ملف main.py يشغّل التطبيق. اترك places.zip مضغوطًا بجانبه. افتح PowerShell داخل المجلد الذي يحتوي على main.py بعد فكّ ضغط حزمة المصدر. استُخدمت في الاختبار نسخة Python 3.15 بنواة 64 بت مع Tcl/Tk.
+
+تشغيل التطبيق من المصدر
+py -3.15 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+
+إذا كانت نسخة أخرى من صلاتي تعمل، اختر «خروج كامل» من أيقونتها بجانب الساعة قبل تشغيل المصدر، لأن البرنامج يفتح نسخة واحدة للمستخدم. يقرأ المصدر نفس الإعدادات المحلية عند تشغيله. لم تُرفق أي إعدادات شخصية أو مفاتيح توقيع.
+
+الاختبارات
+.\.venv\Scripts\python.exe -m unittest discover -v
+
+ملفات المشروع
+• main.py للواجهة والمواقيت والإقامة والإعدادات.
+• home_view.py وglass_banner.py لرسم الصفحة الرئيسية والتنبيهات.
+• adhkar.py وreminder_audio.py للأذكار والأصوات.
+• github_updates.py وrelease_config.py وbuild_release.py لتحديثات GitHub وتجهيز الإصدار.
+• taskbar.py لعداد الصلاة قرب الساعة.
+• salati_windows.py لأيقونة شريط المهام والتشغيل في الخلفية والتحديثات.
+• test_*.py لاختبارات التطبيق. يضم المجلد build ملفات تراخيص واعتماديات بناء ضرورية، فاحتفظ به.
+• places.zip لدليل الأماكن. يحتوي Readme-AR.txt على مصادر البيانات ومعلومات الاستخدام. ملفات التراخيص في build\notices.
+
+بناء النسخة المستقلة
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --workpath build\standalone PrayerDesk.spec
+بعد البناء افتح setup.iss في Inno Setup 6 مع دعم اللغة العربية واختر Compile. سيظهر المثبّت في dist\Miqat-Setup.exe. تتضمن هذه النسخة مقاطع أذان من 5 إلى 15 ثانية في adhan_audio. راجع حقوق توزيع التسجيل قبل نشره للعموم.
+
+بناء نسخة Microsoft Store
+يلزم تثبيت متطلبات البناء السابقة وWindows SDK مع MakeAppx وأدوات .NET Framework 4.x. يتوقع السكربت وجود البيئة الافتراضية في .venv. يمكنك تحديد مسار مفسر البيئة بواسطة ‎-Python‎.
+لاختبار البناء محليًا بلا بيانات ناشر، شغّل الأمر التالي.
+.\Build-Store.ps1 -Draft
+ينتج ملف dist\Salati-DRAFT-1.5.1.0.msix بهوية تجريبية غير موقعة. لا ترفعه للمتجر. يحتاج التثبيت المباشر خارج المتجر إلى توقيع موثوق.
+
+لبناء ملف باسم الناشر الحقيقي بعد حجز التطبيق في Partner Center، شغّل الأمر التالي.
+.\Build-Store.ps1
+أدخل القيم المطابقة لصفحة Product identity عند طلبها.
+Package/Identity/Name
+Package/Identity/Publisher
+Package/Properties/PublisherDisplayName
+إذا كان الاسم المحجوز مختلفًا، حدّده عند التشغيل باستخدام ‎-DisplayName‎. تأكد من أن رقم الإصدار في build\store\AppxManifest.xml يناسب الإصدار المسجل بحسابك. يدمج السكربت ملفات SalatiStore.spec ومساعد التحديث build\store\Update.cs مع الصور والتراخيص وقالب الهوية بعد تعبئة القيم. يظهر الناتج في dist باسم Salati-Store-1.5.1.0.msix ما لم تغيّر رقم الإصدار.
+
+نسخة المتجر الحالية تستخدم نغمات التنبيه ولا تُضمّن تسجيل الأذان، ولا تعرض خيار التشغيل التلقائي الخاص بالمثبّت المستقل. يبقى إخفاء النافذة في الخلفية متاحًا. راجع مبرر runFullTrust وسياسة الخصوصية ومعلومات الدعم قبل التقديم. لم تُختبر عملية اعتماد المتجر أو تحديثاته المرتبطة بهوية ناشر حقيقية.
+
+راجع تعليمات رفع الحزم من Microsoft Learn. اضغط على ملف MSIX المرتبط بهويتك عند رفع الحزمة، واحتفظ بملف المصدر للمراجعة إذا طُلب منك.
+https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/upload-app-packages
+https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msi/app-package-requirements

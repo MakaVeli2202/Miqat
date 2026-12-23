@@ -1,0 +1,6 @@
+Pillow==13.0.0
+pystray==0.19.5
+six==1.17.0
+tzdata==2026.6
+winrt-runtime==4.2.1
+winrt-Windows.Devices.Geolocation==4!10.0.28000.3231
