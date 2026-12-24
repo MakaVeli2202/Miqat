@@ -115,6 +115,7 @@ class Overhaul(WindowTest):
         self.enterContext(patch.object(tb, "foreground", return_value=None))
         self.enterContext(patch.object(tb, "bars", return_value=[
             (0, (0,0,1024,768), (0,0,1024,720), (0,720,1024,768), False)]))
+        self.enterContext(patch.object(tb, "tray_slot", return_value=(680, 722)))
         d.counter.tick()
         d.counter.show(0)
         p = d.counter.popup

@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Miqat settings",
+  "type": "object",
+  "properties": {
+    "city": {
+      "type": "string",
+      "minLength": 1
+    },
+    "country": {
+      "type": "string",
+      "minLength": 1
+    },
+    "coordinates": {
+      "type": "object",
+      "oneOf": [
+        {
+          "maxProperties": 0
+        },
+        {
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "properties": {
+            "latitude": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "longitude": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "calculation_auto": {
+      "type": "boolean",
+      "default": true
+    },
+    "method": {
+      "type": "string",
+      "description": "Manual profile name from CALCULATION_METHODS in main.py."
+    },
+    "school": {
+      "enum": [
+        0,
+        1
+      ],
+      "default": 0
+    },
+    "latitudeAdjustmentMethod": {
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "default": 3
+    },
+    "tune": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Imsak": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Fajr": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Sunrise": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Dhuhr": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Asr": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Maghrib": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Sunset": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Isha": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        },
+        "Midnight": {
+          "type": "integer",
+          "minimum": -60,
+          "maximum": 60,
+          "default": 0
+        }
+      }
+    },
+    "windows_toasts": {
+      "type": "boolean",
+      "default": true
+    },
+    "prayer_audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Fajr": {
+          "enum": [
+            "default",
+            "mute",
+            "chime",
+            "athan"
+          ],
+          "default": "default"
+        },
+        "Dhuhr": {
+          "enum": [
+            "default",
+            "mute",
+            "chime",
+            "athan"
+          ],
+          "default": "default"
+        },
+        "Asr": {
+          "enum": [
+            "default",
+            "mute",
+            "chime",
+            "athan"
+          ],
+          "default": "default"
+        },
+        "Maghrib": {
+          "enum": [
+            "default",
+            "mute",
+            "chime",
+            "athan"
+          ],
+          "default": "default"
+        },
+        "Isha": {
+          "enum": [
+            "default",
+            "mute",
+            "chime",
+            "athan"
+          ],
+          "default": "default"
+        }
+      }
+    },
+    "prayer_reminders": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Fajr": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 60,
+          "default": null
+        },
+        "Dhuhr": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 60,
+          "default": null
+        },
+        "Asr": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 60,
+          "default": null
+        },
+        "Maghrib": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 60,
+          "default": null
+        },
+        "Isha": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 60,
+          "default": null
+        }
+      }
+    },
+    "full_adhan_file": {
+      "type": "string",
+      "default": "",
+      "description": "Local WAV selected by the user for full Athan."
+    }
+  },
+  "additionalProperties": true
+}

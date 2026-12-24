@@ -78,15 +78,33 @@ def slot(bar, tray, tasks, left, width, height):
     return (start+6 if left else end-width-6, t+(b-t-height)//2)
 
 
-def anchor(info,width,height):
+def tray_slot(info,width,height):
     h,screen,work,bar,left=info
     tray=user.FindWindowExW(h,None,"TrayNotifyWnd",None)
-    tasks=user.FindWindowExW(h,None,"ReBarWindow32",None)
-    if tray and tasks and covers(screen,bar) and user.IsWindowVisible(w.HWND(tray)) and user.IsWindowVisible(w.HWND(tasks)):
-        xy=slot(bar,bounds(tray),bounds(tasks),left,width,height)
-        if xy:
-            return xy
-    return position(work,bar,left,width,height)
+    container=user.FindWindowExW(h,None,"ReBarWindow32",None)
+    switcher=user.FindWindowExW(container or h,None,"MSTaskSwWClass",None)
+    tasks=user.FindWindowExW(switcher or h,None,"MSTaskListWClass",None)
+    if tray and covers(screen,bar) and user.IsWindowVisible(w.HWND(tray)):
+        for candidate in (tasks, switcher, container):
+            if candidate and user.IsWindowVisible(w.HWND(candidate)):
+                xy=slot(bar,bounds(tray),bounds(candidate),left,width,height)
+                if xy:
+                    return xy
+    return None
+
+
+def anchor(info, width, height):
+    return tray_slot(info, width, height)
+
+
+def card_size(info, scale):
+    """Preserve the old tray-side anchor if the observed gap is sufficient."""
+    width = round(CARD_WIDTH * scale)
+    bar = info[3]
+    height = min(round(CARD_HEIGHT * scale), bar[3] - bar[1] - 4)
+    if height >= round(36 * scale) and tray_slot(info, width, height):
+        return width, height
+    return width, round(CARD_HEIGHT * scale)
 
 
 def flyout_position(info,button,width,height):
@@ -151,7 +169,7 @@ def panel_scale(info, fallback):
 
 
 def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
-               rows=None, selected=False, tomorrow=False):
+               rows=None, selected=False, tomorrow=False, dock_height=None):
     """Mirror positions, keeping each clock and translated label in its own box."""
     cv.delete("all")
     bg, fg, accent = colors
@@ -197,6 +215,15 @@ def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
                 cv.create_line(cx+px(8*dx), cy+px(8*dy), cx+px(11*dx), cy+px(11*dy),
                                fill=color, width=px(2), capstyle=tk.ROUND)
 
+    if not expanded and dock_height and dock_height < CARD_HEIGHT:
+        cy = dock_height / 2
+        cv.create_oval(x(7), px(cy-15), x(37), px(cy+15), fill=bg if selected else tint, outline="")
+        glyph(22, cy, code, gold, bg if selected else tint)
+        text(45, cy-8 if subtitle else cy, name, 16, width-159, fg, "name")
+        text(width-12, cy, clock, 19, 96, accent, "time", True)
+        if subtitle:
+            text(45, cy+8, subtitle, 13, width-159, muted, "countdown", bold=False)
+        return
     cy = 42 if expanded else CARD_HEIGHT // 2
     fill = bg if selected else tint
     # A crescent or solar medallion, followed by separate name and time
@@ -290,6 +317,11 @@ class Counter:
                 continue
             if work[2]-work[0] < 200 or work[3]-work[1] < 200:
                 continue
+            scale = panel_scale(info, a.root.winfo_fpixels("1i"))
+            size = card_size(info, scale)
+            xy = anchor(info, *size)
+            if xy is None:
+                continue
             active.add(h)
             if h not in self.windows:
                 win=tk.Toplevel(a.root)
@@ -305,14 +337,12 @@ class Counter:
                 win.last=None
                 self.windows[h]=win
             win=self.windows[h]
-            scale = panel_scale(info, a.root.winfo_fpixels("1i"))
             state = (info, colors, scale, self.key)
-            changed = win.last != state
+            changed = win.last != state or getattr(win, "size", None) != size
             if changed:
-                win.size = round(CARD_WIDTH*scale), round(CARD_HEIGHT*scale)
+                win.size = size
                 win.last = state
                 self.paint_button(h)
-            xy=anchor(info,*win.size)
             if getattr(win,"placed",None)!=(xy,win.size):
                 self.place(win,xy,win.size,round(17*scale))
                 changed = True
@@ -337,7 +367,7 @@ class Counter:
         lang, name, clock, subtitle, code = self.card
         selected = self.popup is not None and self.open_bar == h
         draw_panel(win.label, scale, lang, colors, name, clock, subtitle, code,
-                   selected=selected or hover)
+                   selected=selected or hover, dock_height=win.size[1]/scale)
 
     def paint_popup(self, h):
         win = self.windows[h]

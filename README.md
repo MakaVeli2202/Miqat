@@ -69,3 +69,14 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Bu
 ## License and assets
 
 The source code is licensed under [MIT](LICENSE). Third-party artwork, fonts, audio, and location data retain their respective licenses; see `build/notices` before redistribution.
+
+## Prayer calculations and offline use
+
+Miqat stores preferences at `%LOCALAPPDATA%/PrayerDesk/settings.json`. The updated fields are described in [settings.schema.json](settings.schema.json). Existing display, notification and iqamah settings continue to work.
+
+- Regional selection is automatic by default. Choose a city in Miqat, or set `coordinates` to an object with numeric `latitude` and `longitude`. Set `calculation_auto` to false to use the manual profile, school and latitude adjustment. Regional profiles are suggestions based on supported countries and the nearest city in Miqat's offline directory.
+- `school` accepts 0 (Standard) and 1 (Hanafi). `latitudeAdjustmentMethod` accepts 1 (middle of the night), 2 (one seventh) and 3 (angle based). `tune` applies API offsets in the order Imsak, Fajr, Sunrise, Dhuhr, Asr, Maghrib, Sunset, Isha, Midnight. Miqat's existing prayer offsets are applied separately.
+- Miqat downloads the current and next month, then keeps each `cache_YYYY_MM.json` in a location and profile folder under `PrayerDesk/calendars`. Cached prayer times work offline. A new location, changed profile or missing month requires a successful download. The API's IANA timezone is used with the bundled timezone data.
+- `prayer_reminders` sets minutes per prayer. Use null to inherit the existing reminder and 0 to disable the advance reminder. `prayer_audio` accepts default, mute, chime or athan for each prayer. To play a full Athan, select athan and set `full_adhan_file` to a local WAV you have permission to use. Without that file the existing short Athan clip is used.
+- Keep Miqat running in the tray for scheduled reminders and audio. On installed Windows builds, `windows_toasts` enables native toasts alongside the banner. Windows notification settings can suppress delivery.
+- The compact card uses an available taskbar slot beside the notification area. A taskbar without a verified gap uses the tray icon without a floating card.

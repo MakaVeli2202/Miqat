@@ -12,7 +12,7 @@ import github_updates
 from release_config import VERSION, REPOSITORY
 
 ROOT = Path(__file__).resolve().parent
-SOURCES = ("*.py", "*.spec", "*.iss", "*.txt", "*.md", "*.bat", "*.ps1", "*.ico",
+SOURCES = ("*.py", "settings.schema.json", "*.spec", "*.iss", "*.txt", "*.md", "*.bat", "*.ps1", "*.ico",
            "Miqat-brand-mark.png", "Miqat-mark.png", "Miqat-notification-bg.png",
            "Miqat-preferences-bg.png", "Miqat-preferences-bg-v2.png", "Miqat-sidebar-bg.png",
            "Miqat-ui-icons.png", "hero_asr.png", "hero_dhuhr.png",

@@ -5,6 +5,7 @@ import json
 from copy import deepcopy
 import asyncio
 import math
+import prayer_calendar
 import os
 import sys
 import time
@@ -15,7 +16,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import BOTH, LEFT, RIGHT, X, Y, BooleanVar, StringVar, Tk, Toplevel, Canvas, Frame, Label, Button, Entry, Listbox, Checkbutton, messagebox
-from tkinter import TclError, ttk
+from tkinter import TclError, filedialog, ttk
 from zoneinfo import ZoneInfo
 import adhkar
 import home_view
@@ -46,7 +47,7 @@ except ImportError:  # pragma: no cover - optional on non-Windows environments
     Geolocator = None
 
 
-APP_DIR = Path.home() / "AppData" / "Local" / "PrayerDesk"
+APP_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PrayerDesk"
 SETTINGS_FILE = APP_DIR / "settings.json"
 API_ROOT = "https://api.aladhan.com/v1/timingsByCity"
 # Keep one stable calculation profile. Location and prayer offsets are the
@@ -414,6 +415,15 @@ def load_settings() -> dict:
         "city": "Riyadh",
         "country": "Saudi Arabia",
         "method": CALCULATION_METHOD,
+        "calculation_auto": True,
+        "school": 0,
+        "latitudeAdjustmentMethod": 3,
+        "tune": dict.fromkeys(prayer_calendar.TUNE, 0),
+        "prayer_audio": dict.fromkeys(prayer_calendar.PRAYERS, "default"),
+        "prayer_reminders": dict.fromkeys(prayer_calendar.PRAYERS),
+        "full_adhan_file": "",
+        "windows_toasts": True,
+        "coordinates": {},
         "language": "en",
         "theme": "dark",
         "ui_scale": "1",
@@ -478,6 +488,20 @@ def load_settings() -> dict:
                 settings["prayer_offsets"][code] = max(-PRAYER_OFFSET_LIMIT, min(PRAYER_OFFSET_LIMIT, int(settings["prayer_offsets"][code])))
             except (TypeError, ValueError, OverflowError):
                 settings["prayer_offsets"][code] = 0
+        for key, allowed in (("school", (0, 1)), ("latitudeAdjustmentMethod", (1, 2, 3))):
+            if settings[key] not in allowed:
+                settings[key] = defaults[key]
+        for field in ("tune", "prayer_audio", "prayer_reminders"):
+            raw = settings[field]
+            settings[field] = {
+                key: value if (
+                    field == "tune" and type(value) is int and -60 <= value <= 60
+                    or field == "prayer_audio" and value in ("default", "mute", "chime", "athan")
+                    or field == "prayer_reminders" and type(value) is int and 0 <= value <= 60
+                ) else default
+                for key, default in defaults[field].items()
+                for value in [raw.get(key)]
+            }
         return settings
     except (OSError, ValueError):
         return defaults
@@ -1262,6 +1286,8 @@ class PrayerDesk:
         self.lead_box = ttk.Combobox(lead_block, state="readonly", justify="right", style="Prayer.TCombobox")
         self.lead_box.pack(fill=X)
         self.lead_box.bind("<<ComboboxSelected>>", self.change_lead)
+        self.per_prayer_button = pref.action(lead_block, c, self._ui_font, self.edit_prayer_alerts)
+        self.per_prayer_button.pack(fill=X, pady=(8, 0))
         # Stop the default combobox wheel binding from changing a saved choice.
         for box in (self.city_box, self.country_box,
                     self.language_box, self.theme_box, self.lead_box):
@@ -1390,6 +1416,8 @@ class PrayerDesk:
                 self.profile_box.current(tuple(CALCULATION_METHODS).index(self.method_key()))
                 self.profile_box.bind("<<ComboboxSelected>>", lambda _event: self.settings.update(method=tuple(CALCULATION_METHODS)[self.profile_box.current()]))
                 self.profile_label = self.profile_box
+                if self.settings["calculation_auto"]:
+                    row.pack_forget()
             self.location_rows.append((row, copy, label, desc, field))
 
         self.country_label, self.country_box = self.location_rows[0][2::2]
@@ -1410,6 +1438,25 @@ class PrayerDesk:
         self._location_state = ""
         self.location_status = Label(self.location_tools, bg=page, fg=c["muted"], font=self._ui_font(13))
         self.location_status.pack(side="bottom", fill=X)
+        self.calculation_button = pref.action(body, c, self._ui_font, self.toggle_calculation)
+        self.calculation_button.pack(fill=X, padx=16, pady=(8, 0))
+
+    def toggle_calculation(self):
+        self.settings["calculation_auto"] = not self.settings["calculation_auto"]
+        self.sync_calculation()
+
+    def sync_calculation(self):
+        row = self.location_rows[2][0]
+        lang = self.language.get()
+        if self.settings["calculation_auto"]:
+            row.pack_forget()
+            title = tr(lang, "Use a manual calculation profile", "استخدام طريقة حساب يدوية",
+                       "Choisir une méthode manuelle", "Berechnungsmethode manuell wählen")
+        else:
+            row.pack(fill=X, padx=16, pady=(10, 0), after=self.location_rows[1][0])
+            title = tr(lang, "Use regional calculation", "استخدام طريقة الحساب الإقليمية",
+                       "Utiliser la méthode régionale", "Regionale Berechnung verwenden")
+        self.calculation_button.configure(text=title)
 
     def _country_blur(self, event):
         if self.country_info() and self.country_api() != self._chosen_country:
@@ -1867,6 +1914,90 @@ class PrayerDesk:
             winsound.PlaySound(None, 0)
         self.stop_audio.configure(state="disabled")
 
+    def edit_prayer_alerts(self):
+        lang = self.language.get()
+        rtl = lang == "ar"
+        name_col, minutes_col = (2, 0) if rtl else (0, 2)
+        side = "e" if rtl else "w"
+        window = Toplevel(self.root)
+        window.title(self.per_prayer_button["text"])
+        window.transient(self.root)
+        window.configure(bg=self.colors["card"])
+        window.grab_set()
+        style = ttk.Style(window)
+        palette = self.colors
+        style.configure("PrayerAlerts.TFrame", background=palette["card"])
+        for component in ("TLabel", "TCheckbutton", "TButton"):
+            style.configure(f"PrayerAlerts.{component}", background=palette["card"],
+                            foreground=palette["text"], font=self._ui_font(13))
+        style.map("PrayerAlerts.TButton", background=[("active", palette["selection"])])
+        content = ttk.Frame(window, padding=16, style="PrayerAlerts.TFrame")
+        content.pack(fill=BOTH, expand=True)
+        choices = (
+            tr(lang, "Default", "افتراضي", "Par défaut", "Standard"),
+            tr(lang, "Mute", "صامت", "Silencieux", "Stumm"),
+            tr(lang, "Chime", "نغمة", "Carillon", "Klang"),
+            tr(lang, "Athan", "الأذان", "Adhan", "Adhan"),
+        )
+        keys = ("default", "mute", "chime", "athan")
+        ttk.Label(content, style="PrayerAlerts.TLabel", text=tr(lang, "Sound", "الصوت", "Son", "Klang")).grid(row=0, column=1)
+        ttk.Label(content, style="PrayerAlerts.TLabel", text=tr(lang, "Minutes before", "دقائق قبل الصلاة",
+                                    "Minutes avant", "Minuten vorher")).grid(row=0, column=minutes_col)
+        controls = {}
+        for row, (code, arabic) in enumerate(PRAYERS, 1):
+            ttk.Label(content, style="PrayerAlerts.TLabel", text=self.display_prayer_name(code, arabic, lang)).grid(
+                row=row, column=name_col, sticky=side, padx=8, pady=4)
+            mode = ttk.Combobox(content, values=choices, state="readonly", width=16,
+                               style="Prayer.TCombobox", justify="right" if rtl else "left")
+            mode.current(keys.index(self.settings["prayer_audio"][code]))
+            mode.grid(row=row, column=1, padx=4)
+            minutes = ttk.Spinbox(content, from_=0, to=60, width=8)
+            current = self.settings["prayer_reminders"][code]
+            minutes.set("" if current is None else str(current))
+            minutes.grid(row=row, column=minutes_col, padx=4)
+            controls[code] = mode, minutes
+        file_path = StringVar(window, value=self.settings["full_adhan_file"])
+        native = BooleanVar(window, value=self.settings["windows_toasts"])
+
+        def choose_file():
+            path = filedialog.askopenfilename(parent=window, filetypes=[("WAV", "*.wav")])
+            if path:
+                file_path.set(path)
+
+        ttk.Label(content, style="PrayerAlerts.TLabel", text=tr(lang, "Blank uses the default reminder. 0 turns it off.",
+                  "اتركه فارغًا لاستخدام الافتراضي. ٠ للإيقاف.",
+                  "Vide : rappel par défaut. 0 : désactivé.",
+                  "Leer: Standard. 0: aus.")).grid(row=6, column=0, columnspan=3, sticky=side, pady=6)
+        ttk.Button(content, style="PrayerAlerts.TButton", text=tr(lang, "Choose full Athan WAV", "اختر ملف الأذان",
+                   "Choisir le WAV de l’adhan", "Adhan-WAV wählen"), command=choose_file).grid(row=7, column=name_col)
+        ttk.Entry(content, textvariable=file_path, justify="right" if rtl else "left").grid(row=7, column=0 if rtl else 1, columnspan=2, sticky="ew")
+        ttk.Checkbutton(content, style="PrayerAlerts.TCheckbutton", text=tr(lang, "Windows notifications", "إشعارات ويندوز",
+                        "Notifications Windows", "Windows-Benachrichtigungen"),
+                        variable=native).grid(row=8, column=0, columnspan=3, sticky=side, pady=6)
+
+        def apply():
+            levels = {}
+            reminders = {}
+            try:
+                for code, (mode, minutes) in controls.items():
+                    raw = minutes.get().strip()
+                    value = int(raw) if raw else None
+                    if value is not None and not 0 <= value <= 60:
+                        raise ValueError
+                    levels[code] = keys[mode.current()]
+                    reminders[code] = value
+            except ValueError:
+                messagebox.showerror(window.title(), tr(lang, "Enter minutes from 0 to 60.", "أدخل من ٠ إلى ٦٠ دقيقة.",
+                                     "Entrez de 0 à 60 minutes.", "0 bis 60 Minuten eingeben."), parent=window)
+                return
+            self.settings.update(prayer_audio=levels, prayer_reminders=reminders,
+                                 full_adhan_file=file_path.get().strip(), windows_toasts=bool(native.get()))
+            window.destroy()
+
+        ttk.Button(content, style="PrayerAlerts.TButton", text=tr(lang, "Apply", "تطبيق", "Appliquer", "Übernehmen"),
+                   command=apply).grid(row=9, column=minutes_col, sticky=side)
+        window.bind("<Escape>", lambda _event: window.destroy())
+
     def save_prayer_sound(self):
         if not self.prayer_sound.get():
             self.stop_adhan()
@@ -2218,6 +2349,9 @@ class PrayerDesk:
             tile.configure(text=("✓  " if key == self.theme.get() else "") + THEME_NAMES[lang][key])
         self.profile_box.configure(values=[tr(lang, k, *METHOD_LABELS[v]) for k,v in CALCULATION_METHODS.items()])
         self.profile_box.current(tuple(CALCULATION_METHODS).index(self.method_key()))
+        self.sync_calculation()
+        self.per_prayer_button.configure(text=tr(lang, "Per-prayer alerts", "تنبيهات كل صلاة",
+                                                "Alertes par prière", "Hinweise je Gebet"))
         self.lead_box.configure(values=[minute_text(n, lang) for n in LEAD_OPTIONS])
         self.lead_box.set(minute_text(self.lead_minutes, lang))
         country = self.country_api()
@@ -2575,6 +2709,8 @@ class PrayerDesk:
             "prayer_offsets": prayer_offsets,
             "ui_scale": self.ui_scale,
         })
+        if any(self.settings.get(key) != self.committed.get(key) for key in ("city", "country")):
+            self.settings["coordinates"] = {}
         change_startup = self.startup_available and self.autostart.get() != bool(self.startup_original)
         if change_startup:
             command = desktop.startup_command() if self.autostart.get() else None
@@ -2605,7 +2741,7 @@ class PrayerDesk:
             self.dhikr_schedule.restart(self.committed)
         if not self.committed["adhkar_enabled"] and self.banner_kind=="adhkar":
             self._close_banner()
-        changed=any(old.get(k)!=self.committed.get(k) for k in ("city","country","method","zones","prayer_offsets"))
+        changed=any(old.get(k)!=self.committed.get(k) for k in ("city","country","method","zones","prayer_offsets","calculation_auto","school","latitudeAdjustmentMethod","tune","coordinates"))
         self._location_state = ""
         self.apply_language()
         self.save_hint.configure(text=tr(self.language.get(), "Settings saved ✓", "تم حفظ الإعدادات ✓", "Paramètres enregistrés ✓", "Einstellungen gespeichert ✓"))
@@ -2649,53 +2785,64 @@ class PrayerDesk:
             country, city = settings["country"], settings["city"]
             code = COUNTRY_OPTIONS.get(COUNTRY_BY_API.get(country), {}).get("code")
             point = directory(code)[1].get(city, (None, None))[1]
-            params = {"method": CALCULATION_METHODS.get(settings.get("method"), CALCULATION_METHOD_ID)}
-            endpoint = API_ROOT
-            day = self.fetch_date
-            if point:
+            custom = settings.get("coordinates")
+            if custom:
+                lat, lon = prayer_calendar.coordinates(custom.get("latitude"), custom.get("longitude"))
+                code, zone = prayer_calendar.nearest_region(lat, lon, COUNTRY_OPTIONS, directory)
+                point = (lat, lon, zone)
+            elif point:
                 lat, lon, zone = point
                 key = code + "|" + city
                 saved = settings.get("zones", {}).get(key)
                 if saved in REVIEW.get(key, []):
-                    zone = saved
-                day = datetime.now(ZoneInfo(zone)).date()
-                endpoint = API_ROOT.replace("timingsByCity", "timings")
-                params.update(latitude=lat, longitude=lon, timezonestring=zone)
-            else:
-                params.update(city=city, country=country)
-            for attempt in range(2):
-                data, values, estimated = fetch_day(endpoint, params, day)
-                tz = ZoneInfo(zone if point else data["meta"]["timezone"])
-                local_day = datetime.now(tz).date()
-                if local_day == day:
-                    break
-                day = local_day
-            else:
-                raise ValueError("Local date changed twice")
+                    point = (lat, lon, saved)
+            spec = prayer_calendar.request_for(settings, code, point, CALCULATION_METHODS)
+            calendar = prayer_calendar.Calendar(APP_DIR / "calendars", spec, validated_times, polar_day)
+            day, tz, month = calendar.current()
+            previous_day = day - timedelta(days=1)
+            future_day = day + timedelta(days=1)
+
+            previous = month.get(previous_day)
+            if not previous:
+                _, old = calendar.month(previous_day, cached_only=True)
+                previous = old.get(previous_day)
+
             def accept():
                 if request_id != self.request_id:
                     return
-                self.estimated=estimated
-                self.timezone=tz
-                self.fetch_date=day
-                self.date_info=data.get("date") or {}
-                self.base_timings=values
-                self.timings=self._apply_prayer_offsets(values, settings)
+                data, values, self.estimated = month[day]
+                self.timezone, self.fetch_date = tz, day
+                alert_location = prayer_calendar.digest(spec)
+                if getattr(self, "alert_location", None) != alert_location:
+                    self.alert_location = alert_location
+                    self.last_alerts = prayer_calendar.read_alerts(APP_DIR / "alerts.json", alert_location, day)
+                self.date_info = data["date"]
+                self.base_timings = values
+                self.timings = self._apply_prayer_offsets(values, settings)
+                before = previous
+                self.previous_times = (
+                    (previous_day, self._apply_prayer_offsets(before[1], settings)) if before else None)
+                self.tomorrow = next_schedule(month.get(future_day))
                 self._data_ready()
+
+            def next_schedule(row):
+                if row:
+                    data, values, estimated = row
+                    return future_day, (data, self._apply_prayer_offsets(values, settings), estimated)
+                return None
+
             if not self.closing:
-                self.root.after(0,accept)
-                # Prime the next local day once for both the home view and the counter.
-                try:
-                    future=day+timedelta(days=1)
-                    result=fetch_day(endpoint,params,future)
-                    result = (result[0], self._apply_prayer_offsets(result[1], settings), result[2])
-                    def cache():
-                        if request_id==self.request_id:
-                            self.tomorrow=(future,result)
-                    if not self.closing:
-                        self.root.after(0,cache)
-                except Exception:
-                    pass
+                self.root.after(0, accept)
+            try:
+                _, following = calendar.month(prayer_calendar.shift(day, 1))
+            except (OSError, ValueError, KeyError, TypeError):
+                return
+            if future_day in following and not self.closing:
+                def accept_following():
+                    if request_id == self.request_id:
+                        self.tomorrow = next_schedule(following[future_day])
+                        self.update_next()
+                self.root.after(0, accept_following)
         except Exception as exc:
             if self.closing:
                 return
@@ -2712,14 +2859,15 @@ class PrayerDesk:
         self.update_next()
 
     def _data_failed(self, _error: str):
-        self.retry_at = time.monotonic() + 60
+        self.retry_at = None if _error == "Invalid coordinates" else time.monotonic() + 60
         if self.timings and self.fetch_date==self.now_for_location().date():
             self._data_ready()
             return
         self.loading = False
         self.timings = {}
         self.status_key = "error"
-        self.status.set(TEXT[self.language.get()]["error"])
+        self.status.set(_error if _error in ("Invalid coordinates", "Missing city or country")
+                        else TEXT[self.language.get()]["error"])
         self.next_name.set("—")
         self.next_time.set("—")
         self.next_countdown.set(TEXT[self.language.get()]["no_data"])
@@ -2775,9 +2923,6 @@ class PrayerDesk:
             schedules.append(self.previous_times)
         if self.tomorrow and self.tomorrow[0] == tomorrow:
             schedules.append((tomorrow, self.tomorrow[1][1]))
-        elif forecast and self.timings:
-            # Only the display may extrapolate tomorrow while its request runs.
-            schedules.append((tomorrow, self.timings))
         offsets = self.committed["prayer_offsets"]
         for day, times in schedules:
             previous = None
@@ -2885,19 +3030,26 @@ class PrayerDesk:
             friday = day.weekday() == 4 and code == "Dhuhr"
             kind = "Friday" if friday else code
             combined = prefs["iq_enabled"] and self.active_delay(kind) == 5
-            lead = FRIDAY_FIRST_ADHAN_MINUTES if friday else prefs["lead_minutes"]
-            for actual, enabled, advance in ((False, prefs["reminder_enabled"], lead),
+            minutes = prefs.get("prayer_reminders", {}).get(code)
+            lead = (FRIDAY_FIRST_ADHAN_MINUTES if friday else prefs["lead_minutes"]) if minutes is None else minutes
+            for actual, enabled, advance in ((False, prefs["reminder_enabled"] and lead > 0, lead),
                                               (True, prefs["adhan_enabled"] and not combined, 0)):
                 elapsed = now.timestamp() - (target.timestamp() - advance * 60)
                 key = (day, code, "now" if actual else "soon")
                 if not enabled or not 0 <= elapsed < 30 or key in self.last_alerts:
                     continue
                 self.last_alerts.add(key)
+                if getattr(self, "alert_location", None):
+                    try:
+                        prayer_calendar.write_alerts(APP_DIR / "alerts.json", self.alert_location, self.last_alerts)
+                    except OSError:
+                        pass
                 options = {}
                 if friday:
                     options["friday_stage"] = "الأذان الثاني" if actual else "الأذان الأول"
                 if target.date() != now.date() or day != now.date():
                     options["prayer_target"] = target
+                options["preview_minutes"] = lead or None
                 self.show_alert(actual, self.display_prayer_name(code, name, day=day), code, **options)
 
     def tick(self):
@@ -3037,19 +3189,36 @@ class PrayerDesk:
         except (OSError, ValueError, TclError):
             self._close_banner()
             return
-        self._start_prayer_banner(overlay, is_now, glass_banner.WIDTH, glass_banner.HEIGHT, progress)
+        if getattr(self, "scheduled_alert", False) and prefs.get("windows_toasts", True):
+            prayer_calendar.toast(headline, subline)
+        self._start_prayer_banner(overlay, is_now, glass_banner.WIDTH, glass_banner.HEIGHT, progress, prayer_en)
 
-    def _start_prayer_banner(self, overlay, is_now, width, height, progress=None):
+    def _start_prayer_banner(self, overlay, is_now, width, height, progress=None, code=None):
         prefs=self.committed if getattr(self,"scheduled_alert",False) else self.settings
         hold_ms = (prefs["prayer_notification_seconds"] if is_now else 5) * 1000
         seconds = prefs["prayer_seconds"]
-        if winsound and prefs["prayer_sound"] and prefs.get("at_sound") != "silent":
+        choice = prefs.get("prayer_audio", {}).get(code, "default")
+        mode = {"mute": "silent", "chime": "notes", "athan": "adhan"}.get(choice, prefs.get("at_sound"))
+        if winsound and prefs["prayer_sound"] and mode != "silent":
             self.stop_adhan()
             cue = "now" if is_now else "soon"
-            if is_now and prefs["at_sound"] == "adhan":
+            if is_now and mode == "adhan":
                 try:
                     level = prefs["adhan_volume"]
                     if level == 0:
+                        self._slide_banner(overlay, width, height, hold_ms, progress)
+                        return
+                    supplied = prefs.get("full_adhan_file") if choice == "athan" else ""
+                    if supplied:
+                        source = Path(supplied)
+                        if source.suffix.lower() != ".wav" or not source.is_file():
+                            raise ValueError("Athan WAV unavailable")
+                        import wave
+                        with wave.open(str(source), "rb") as wav:
+                            seconds = wav.getnframes() / wav.getframerate()
+                        winsound.PlaySound(str(source), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                        self.adhan_job = self.root.after(round(seconds * 1000), self.stop_adhan)
+                        self.stop_audio.configure(state="normal")
                         self._slide_banner(overlay, width, height, hold_ms, progress)
                         return
                     clip = Path(self.audio_folder.name) / f"{seconds}.wav"
@@ -3058,7 +3227,7 @@ class PrayerDesk:
                                        winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
                     self.adhan_job = self.root.after(seconds * 1000, self.stop_adhan)
                     self.stop_audio.configure(state="normal")
-                except (OSError, RuntimeError):
+                except (OSError, RuntimeError, ValueError, EOFError):
                     pass
             if self.adhan_job is None:
                 threading.Thread(target=reminder_audio.play, args=(winsound, cue), daemon=True).start()

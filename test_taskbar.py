@@ -51,11 +51,20 @@ class Integration(WindowTest):
             self.c.tick()
             self.root.update()
             for h,screen,work,bar,left in displays:
+                if h not in self.c.windows:
+                    info = (h,screen,work,bar,left)
+                    scale = tb.panel_scale(info, self.root.winfo_fpixels("1i"))
+                    self.assertIsNone(tb.anchor(info, *tb.card_size(info, scale)))
+                    continue
                 win=self.c.windows[h]
                 self.assertTrue(win.winfo_ismapped())
                 r=tb.bounds(tb.user.GetParent(win.winfo_id()))
-                self.assertTrue(tb.covers(work,r) or tb.covers(bar,r),(work,bar,r))
+                self.assertTrue(tb.covers(bar,r),(bar,r))
                 self.assertEqual(r[:2],tb.anchor((h,screen,work,bar,left),r[2]-r[0],r[3]-r[1]))
+            if not self.c.windows:
+                self.skipTest("Explorer exposes no free taskbar slot")
+            h,win=next(iter(self.c.windows.items()))
+            h,screen,work,bar,left=next(info for info in displays if info[0]==h)
             win.label.event_generate("<Button-1>")
             self.root.update()
             panel=self.c.popup

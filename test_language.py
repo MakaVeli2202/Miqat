@@ -12,6 +12,7 @@ class WindowTest(unittest.TestCase):
     def setUp(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.multiple(m, APP_DIR=folder, SETTINGS_FILE=folder / "test.json", winsound=None))
+        self.enterContext(patch.object(m.prayer_calendar, "toast"))
         self.enterContext(patch.object(m.PrayerDesk, "_fetch_timings", lambda self,*args: None))
         self.root = m.Tk()
         self.root.attributes("-alpha", 0)
