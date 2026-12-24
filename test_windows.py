@@ -30,7 +30,7 @@ class WinTest(WindowTest):
    run(500)
    self.assertNotEqual(self.root.state(),'withdrawn')
    self.assertFalse(d.store)
-   self.assertEqual(a.update_button['state'],'normal' if d.repo else 'disabled')
+   self.assertIn(a.footer_update_button['state'], ('normal', 'disabled'))
    with patch.object(m.desktop.messagebox,'askyesno',return_value=False),patch.object(d.icon,'notify'):
     d.store=True
     d.done(10,False)

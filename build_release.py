@@ -12,7 +12,12 @@ import github_updates
 from release_config import VERSION, REPOSITORY
 
 ROOT = Path(__file__).resolve().parent
-SOURCES = ("*.py", "*.spec", "*.iss", "*.txt", "*.md", "*.bat", "*.ps1", "*.png", "*.ico",
+SOURCES = ("*.py", "*.spec", "*.iss", "*.txt", "*.md", "*.bat", "*.ps1", "*.ico",
+           "Miqat-brand-mark.png", "Miqat-mark.png", "Miqat-notification-bg.png",
+           "Miqat-preferences-bg.png", "Miqat-preferences-bg-v2.png", "Miqat-sidebar-bg.png",
+           "Miqat-ui-icons.png", "Salati-logo.png", "Salati.png", "hero_asr.png", "hero_dhuhr.png",
+           "hero_fajr.png", "hero_isha.png", "hero_maghrib.png", "prayer_background.png",
+           "prayer_day.png", "prayer_hero.png", "salati-app-icon.png", "settings_background.png",
            "*.ttf", "places.zip", "LICENSE", ".gitignore", ".github/workflows/*.yml",
            "build/notices/*", "build/store/*.xml", "build/store/*.cs", "build/store/Assets/*.png",
            "adhan_audio/*.wav")

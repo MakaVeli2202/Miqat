@@ -68,6 +68,15 @@ def _glass(is_now):
     return panel
 
 
+def banner_surface(is_now, theme):
+    base = _glass(is_now)
+    if theme != "light":
+        return base.copy()
+    panel = ImageOps.colorize(base.convert("L"), "#ecf6f2", "#81ada8")
+    panel.putalpha(base.getchannel("A"))
+    return panel
+
+
 def _dial(panel, hhmm):
     s = SCALE
     cx, cy = (WIDTH-47)*s, HEIGHT*s//2
@@ -101,8 +110,10 @@ def _dial(panel, hhmm):
     circle(1, "#70492c")
 
 
-def draw(canvas, is_now, lang, headline, subline, hhmm):
-    panel = _glass(is_now).copy()
+def draw(canvas, is_now, lang, headline, subline, hhmm, theme="dark"):
+    panel = banner_surface(is_now, theme)
+    light = theme == "light"
+    accent = ("#12665C" if is_now else "#18548A") if light else ACCENTS[is_now]
     _dial(panel, hhmm)
     canvas.photo = ImageTk.PhotoImage(panel.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS), master=canvas)
     canvas.create_image(0, 0, image=canvas.photo, anchor="nw")
@@ -111,14 +122,18 @@ def draw(canvas, is_now, lang, headline, subline, hhmm):
     x, anchor = (right, "e") if rtl else (left, "w")
     face = font.Font(root=canvas, family=arabic_face() if rtl else "Segoe UI",
                      size=-23 if rtl else -19, weight="bold")
-    while face.measure(headline) > right-left and abs(face.cget("size")) > 13:
+    while face.measure(headline) > right-left and abs(face.cget("size")) > 10:
         face.configure(size=face.cget("size")+1)
     canvas.headline_font = face
-    canvas.create_text(x, 29, anchor=anchor, text=headline, font=face, fill="#fafcff", tags="headline")
-    canvas.create_text(x, 60, anchor=anchor, text=subline, font=("Segoe UI", -15, "bold"),
-                       fill=ACCENTS[is_now], tags="subline")
+    canvas.create_text(x, 29, anchor=anchor, text=headline, font=face, fill="#1E2936" if light else "#fafcff", tags="headline")
+    detail = font.Font(root=canvas, family="Segoe UI", size=-15, weight="bold")
+    while detail.measure(subline) > right-left and abs(detail.cget("size")) > 10:
+        detail.configure(size=detail.cget("size")+1)
+    canvas.detail_font = detail
+    canvas.create_text(x, 60, anchor=anchor, text=subline, font=detail,
+                       fill=accent, tags="subline")
     canvas.create_line(left, 76, right, 76, width=2, fill="#375161", capstyle="round")
-    bar = canvas.create_line(left, 76, right, 76, width=2, fill=ACCENTS[is_now], capstyle="round", tags="progress")
+    bar = canvas.create_line(left, 76, right, 76, width=2, fill=accent, capstyle="round", tags="progress")
 
     def remaining(fraction):
         span = (right-left)*fraction

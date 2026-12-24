@@ -5,7 +5,7 @@ class CardsTest(WindowTest):
         for destination, expected in (
             ("reminders", ("prayers", "iqama", "adhkar")),
             ("desktop", ("taskbar", "background")),
-            ("settings", ("location", "offsets", "appearance", "updates")),
+            ("settings", ("location", "offsets", "appearance")),
         ):
             a.destinations[destination].invoke()
             self.root.update()

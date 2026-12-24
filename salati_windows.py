@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
 from taskbar import Counter
+from ui_text import tr
 from release_config import VERSION, REPOSITORY
 ASSETS=Path(__file__).resolve().parent
 kernel=ct.WinDLL("kernel32",use_last_error=True)
@@ -73,24 +74,40 @@ class Desktop:
         self.exit_requested = threading.Event()
         self.cancelled = threading.Event()
         self.release = None
-        self.status = ""
+        self._status = ("",)*4
+        self._suffix = ""
+        self._save_failed = False
         self.notified = None
         self.busy=False
+        self.installing = False
+        self.check_failed = False
         self.available=False
         self.ready=False
         self.tip=False
         self.q=queue.SimpleQueue()
         self.icon=None
-        self.root.protocol("WM_DELETE_WINDOW",self.close_window)
+        self.root.protocol("WM_DELETE_WINDOW",app._close_window)
         self.root.after(200,self.pump)
         self.root.after(500,self.start_icon)
         self.counter=Counter(app)
         self.schedule=None
-        self.plan(12000)
+        # Start the automatic check as soon as the shell is visible.
+        self.plan(250)
         self.render()
 
-    def text(self,ar,en):
-        return ar if self.ar else en
+    def text(self, ar, en, fr, de):
+        return tr(self.lang, en, ar, fr, de)
+
+    @property
+    def status(self):
+        result = self.text(*self._status) + self._suffix
+        if self._save_failed:
+            result += self.text(' · تعذر حفظ الحالة', ' · Could not save status', ' · Échec de l’enregistrement', ' · Status konnte nicht gespeichert werden')
+        return result
+
+    def set_status(self, options, suffix=""):
+        self._status = options
+        self._suffix = suffix
 
     def start_icon(self):
         if self.closing:
@@ -114,11 +131,11 @@ class Desktop:
                     self.q.put(self.open_update if self.available else self.restore)
                     return
                 return super()._on_notify(wparam,lparam)
-        self.icon=Icon("Miqat",Image.open(ASSETS/'Miqat-mark.png').convert('RGBA'),"ميقات | Miqat",
-            pystray.Menu(pystray.MenuItem(lambda item:self.text("فتح ميقات","Open Miqat"),click,default=True),
-                         pystray.MenuItem(lambda item:self.text("التحديثات","Updates"),check),
+        self.icon=Icon("Miqat",Image.open(ASSETS/'Miqat-mark.png').convert('RGBA'),self.title,
+            pystray.Menu(pystray.MenuItem(lambda item:self.text('فتح ميقات', 'Open Miqat', 'Ouvrir Miqat', 'Miqat öffnen'),click,default=True),
+                         pystray.MenuItem(lambda item:self.text('التحديثات', 'Updates', 'Mises à jour', 'Updates'),check),
                          pystray.Menu.SEPARATOR,
-                         pystray.MenuItem(lambda item:self.text("خروج كامل","Exit Miqat"),quit_app)))
+                         pystray.MenuItem(lambda item:self.text('خروج كامل', 'Exit Miqat', 'Quitter Miqat', 'Miqat beenden'),quit_app)))
         # Both the tray loop and its setup worker must be unable to hold Python open.
         self.tray_thread = threading.Thread(target=self.icon.run, args=(setup,),
                                             name="MiqatTray", daemon=True)
@@ -131,12 +148,12 @@ class Desktop:
 
     def hide(self):
         if not self.ready:
-            self.root.iconify()
+            self.app._minimize_window()
             return
         self.root.withdraw()
         if not self.tip:
             self.tip=True
-            self.icon.notify(self.text("ميقات يعمل بالخلفية. اضغط الأيقونة لفتحه، أو انقر باليمين للخروج.","Miqat is running. Click to restore or right-click to exit."),"ميقات")
+            self.icon.notify(self.text('ميقات يعمل بالخلفية. اضغط الأيقونة لفتحه، أو انقر باليمين للخروج.', 'Miqat is running. Click to restore or right-click to exit.', 'Miqat fonctionne en arrière-plan. Cliquez pour ouvrir ou faites un clic droit pour quitter.', 'Miqat läuft im Hintergrund. Klicken zum Öffnen, Rechtsklick zum Beenden.'),self.title)
     def restore(self):
         self.app.update_next()
         self.root.deiconify()
@@ -198,30 +215,37 @@ class Desktop:
     def remember(self,**fields):
         try:
             self.app.persist_fields(**fields)
+            self._save_failed = False
         except OSError:
-            self.status+=self.text(" · تعذر حفظ الحالة"," · Could not save status")
+            self._save_failed = True
 
     def notes(self):
         if not self.release:
             return
         w=tk.Toplevel(self.root)
-        w.title("Miqat "+self.release.tag)
+        w.title(self.title+" "+self.release.tag)
         box=ScrolledText(w,width=56,height=16,wrap="word",padx=14,pady=14,
             font=("Segoe UI",11),bg=self.app.colors["panel"],fg=self.app.colors["text"])
         box.pack(fill="both",expand=True)
         box.tag_configure("body",justify="right" if self.ar else "left")
-        box.insert("end",self.release.notes or self.text("لم يضف الناشر تفاصيل.","No release notes supplied."),"body")
+        box.insert("end",self.release.notes or self.text('لم يضف الناشر تفاصيل.', 'No release notes supplied.', 'Aucune note de version.', 'Keine Versionshinweise vorhanden.'),"body")
         box.configure(state="disabled")
 
     def open_update(self):
         self.restore()
-        self.app.show_page("settings")
-        self.app._toggle_card("updates",True)
+        if self.available:
+            self.app.update_toast_dismissed = False
+            self.app.show_update_toast()
+        elif not self.busy:
+            self.run()
 
     def render(self):
         a = self.app
-        self.ar = a.language.get()=="ar"
+        self.lang = a.language.get()
+        self.ar = self.lang == "ar"
+        self.title = "ميقات" if self.ar else "Miqat"
         if self.icon and self.ready:
+            self.icon.title = self.title
             self.icon.update_menu()
         if self.store or self.repo:
             if not a.update_button.winfo_manager():
@@ -230,37 +254,70 @@ class Desktop:
         else:
             a.auto_box.pack_forget()
             a.update_button.pack_forget()
-        lines=[self.text("الإصدار الحالي  ","Current version  ")+VERSION]
+        lines=[self.text('الإصدار الحالي  ', 'Current version  ', 'Version actuelle  ', 'Aktuelle Version  ')+VERSION]
         if not self.store:
-            lines.append(self.text("آخر إصدار معروف  ","Latest known version  ")+a.committed.get("latest_tag","—"))
-        lines.append(self.text("آخر تحقق ناجح  ","Last successful check  ")+a.committed.get("checked_at","—"))
+            lines.append(self.text('آخر إصدار معروف  ', 'Latest known version  ', 'Dernière version connue  ', 'Letzte bekannte Version  ')+a.committed.get("latest_tag","—"))
+        lines.append(self.text('آخر تحقق ناجح  ', 'Last successful check  ', 'Dernière vérification réussie  ', 'Letzte erfolgreiche Prüfung  ')+a.committed.get("checked_at","—"))
         if self.status:
             lines.append(self.status)
         if self.available and self.release:
             lines.append(self.release.notes[:180])
         a.update_info.configure(text="\n".join(lines))
         for button,visible,title in [
-            (a.notes_button,self.available and self.release,self.text("تفاصيل الإصدار","Release notes")),
-            (a.download_button,self.available,self.text("تحديث الآن","Update now") if self.store else self.text("تحميل التحديث وتثبيته","Download and install update"))]:
+            (a.notes_button,self.available and self.release,self.text('تفاصيل الإصدار', 'Release notes', 'Notes de version', 'Versionshinweise')),
+            (a.download_button,self.available,self.text('تحديث الآن', 'Update now', 'Mettre à jour', 'Jetzt aktualisieren') if self.store else self.text('تحميل التحديث وتثبيته', 'Download and install update', 'Télécharger et installer', 'Update herunterladen und installieren'))]:
             button.configure(text=title,state="disabled" if self.busy else "normal")
             if visible:
                 button.pack(before=a.exit_button,fill="x",padx=18,pady=5,ipady=5)
             else:
                 button.pack_forget()
-        a.update_button.configure(text=self.text("التحقق من التحديثات","Check for updates"),
+        a.update_button.configure(text=self.text('التحقق من التحديثات', 'Check for updates', 'Rechercher des mises à jour', 'Nach Updates suchen'),
             state="normal" if (self.store or self.repo) and not self.busy else "disabled")
-        a.exit_button.configure(text=self.text("خروج كامل","Exit Miqat"))
-        a.minimize_button.configure(text=self.text("تشغيل في الخلفية","Run in background"))
+        checked_at = a.committed.get("checked_at", "—")
+        if self.busy:
+            footer_text = (self.text("جارٍ التحديث…", "Updating…", "Mise à jour…", "Aktualisierung…")
+                           if self.installing else self.text("جارٍ التحقق…", "Checking for updates…", "Recherche en cours…", "Suche nach Updates…"))
+        elif self.available and self.store:
+            footer_text = self.text("التحديث في Microsoft Store", "Update in Microsoft Store",
+                                    "Mettre à jour dans Microsoft Store", "Im Microsoft Store aktualisieren")
+        elif self.available:
+            footer_text = self.text("تثبيت التحديث", "Install update", "Installer la mise à jour", "Update installieren")
+        else:
+            footer_text = self.text("التحقق من التحديثات", "Check for updates", "Rechercher des mises à jour", "Nach Updates suchen")
+        enabled = (self.store or self.repo) and not self.busy
+        a.footer_update_button.configure(text=footer_text, state="normal" if enabled else "disabled")
+        a.footer_update_slot.paint(a.colors["selection"], a.colors["accent"])
+        if self.check_failed:
+            detail = self.text("تعذّر التحقق، حاول مجددًا", "Check failed. Try again.",
+                               "Échec de la recherche. Réessayez.", "Prüfung fehlgeschlagen. Erneut versuchen.")
+        else:
+            detail = self.text(f"آخر تحقق: {checked_at}", f"Last checked: {checked_at}",
+                               f"Dernière vérification : {checked_at}", f"Letzte Prüfung: {checked_at}")
+        a.footer_update_checked.configure(text=detail, fg=a.colors["danger" if self.check_failed else "muted"])
+        a.exit_button.configure(text=self.text('خروج كامل', 'Exit Miqat', 'Quitter Miqat', 'Miqat beenden'))
+        # This button discards staged preferences and returns to Overview.
+        # Its localized label and command are owned by PrayerDesk.
+        if a.current_page == "settings":
+            a._size_settings()
         a._render_card("updates")
         if self.available:
-            a.cards["updates"][1].configure(text=self.text("التحديثات · متوفر تحديث","Updates · Update available"))
+            a.cards["updates"][1].configure(text=self.text('التحديثات · متوفر تحديث', 'Updates · Update available', 'Mise à jour disponible', 'Update verfügbar'))
 
     def run(self,install=False,silent=False):
         if self.closing or self.busy or not (self.store or self.repo):
             return
+        if install and not self.available:
+            return
+        if self.store and install:
+            prompt = self.text("هل تريد التحديث عبر Microsoft Store؟", "Update Miqat through Microsoft Store?",
+                               "Mettre à jour Miqat via Microsoft Store ?", "Miqat über Microsoft Store aktualisieren?")
+            if not messagebox.askyesno(self.title, prompt, parent=self.root) or self.closing or self.busy or not self.available:
+                return
         if self.store:
+            self.installing = install
+            self.check_failed = False
             self.busy=True
-            self.status=self.text("جارٍ الاتصال بالمتجر…","Connecting to Microsoft Store…")
+            self.set_status(('جارٍ الاتصال بالمتجر…', 'Connecting to Microsoft Store…', 'Connexion au Microsoft Store…', 'Verbindung mit dem Microsoft Store…'))
             self.render()
             def store_work():
                 try:
@@ -275,14 +332,15 @@ class Desktop:
         if install:
             if not release or release.repo != repo:
                 return
-            prompt=self.text("سيُعاد تشغيل ميقات بعد التحديث. احفظ تغييراتك أولًا. هل تريد التحديث الآن؟",
-                             "Miqat will restart after the update. Save your changes first. Update now?")
-            if not messagebox.askyesno("ميقات",prompt,parent=self.root):
+            prompt=self.text('سيُعاد تشغيل ميقات بعد التحديث. احفظ تغييراتك أولًا. هل تريد التحديث الآن؟', 'Miqat will restart after the update. Save your changes first. Update now?', 'Miqat redémarrera après la mise à jour. Enregistrez vos modifications. Mettre à jour maintenant ?', 'Miqat wird nach dem Update neu gestartet. Speichere zuerst deine Änderungen. Jetzt aktualisieren?')
+            if not messagebox.askyesno(self.title,prompt,parent=self.root):
                 return
             if token.is_set() or self.busy or self.release!=release:
                 return
+        self.installing = install
+        self.check_failed = False
         self.busy = True
-        self.status = self.text("جارٍ تنزيل التحديث…","Downloading update…") if install else self.text("جارٍ التحقق من التحديثات…","Checking for updates…")
+        self.set_status(('جارٍ تنزيل التحديث…', 'Downloading update…', 'Téléchargement…', 'Update wird heruntergeladen…') if install else ('جارٍ التحقق من التحديثات…', 'Checking for updates…', 'Recherche en cours…', 'Suche nach Updates…'))
         self.render()
         def post(fn):
             self.q.put(lambda: None if token.is_set() else fn())
@@ -305,7 +363,7 @@ class Desktop:
         threading.Thread(target=work,name="MiqatUpdates",daemon=True).start()
 
     def progress(self, value):
-        self.status = self.text("تنزيل التحديث","Downloading update")+f"  {value}%"
+        self.set_status(('تنزيل التحديث', 'Downloading update', 'Téléchargement', 'Download'), f"  {value}%")
         self.app.update_info.configure(text=self.status)
 
     def checked(self, release, silent, tag=None):
@@ -316,15 +374,21 @@ class Desktop:
 
     def failed(self, install, code=None):
         self.busy=False
-        self.status = (self.text("تعذّر تنزيل التحديث أو التحقق منه. لم تُثبّت أي ملفات.","Download or verification failed. Nothing installed.")
-                       if install else self.text("تعذّر الاتصال بـ GitHub. تحقق من الإنترنت وحاول لاحقاً.","Cannot reach GitHub. Check your internet connection and retry."))
+        self.installing = False
+        self.check_failed = not install
+        if not install:
+            self.release = None
+            self.available = False
+            self.app.dismiss_update_toast()
+        self.set_status(('تعذّر تنزيل التحديث أو التحقق منه. لم تُثبّت أي ملفات.', 'Download or verification failed. Nothing installed.', 'Échec du téléchargement ou de la vérification. Aucune installation.', 'Download oder Prüfung fehlgeschlagen. Nichts installiert.')
+                       if install else ('تعذّر الاتصال بـ GitHub. تحقق من الإنترنت وحاول لاحقاً.', 'Cannot reach GitHub. Check your internet connection and retry.', 'GitHub est inaccessible. Vérifiez votre connexion et réessayez.', 'GitHub nicht erreichbar. Internetverbindung prüfen und erneut versuchen.'))
         if not install:
             if code==404:
-                self.status=self.text("لم يُعثر على إصدار مستقر منشور أو تعذّر الوصول للمستودع.","No published stable release found or repository unavailable.")
+                self.set_status(('لم يُعثر على إصدار مستقر منشور أو تعذّر الوصول للمستودع.', 'No published stable release found or repository unavailable.', 'Aucune version stable publiée ou dépôt inaccessible.', 'Keine stabile Version veröffentlicht oder Repository nicht erreichbar.'))
             elif code=="invalid":
-                self.status=self.text("بيانات الإصدار أو ملف التثبيت غير مكتملة.","Invalid release data or missing verified installer.")
+                self.set_status(('بيانات الإصدار أو ملف التثبيت غير مكتملة.', 'Invalid release data or missing verified installer.', 'Données de version incorrectes ou programme d’installation vérifié manquant.', 'Ungültige Versionsdaten oder geprüftes Installationsprogramm fehlt.'))
             elif code:
-                self.status+=f" (HTTP {code})"
+                self._suffix = f" (HTTP {code})"
         self.render()
 
     def launch_installer(self, path):
@@ -340,19 +404,27 @@ class Desktop:
 
     def done(self,rc,silent):
         self.busy=False
+        self.check_failed = rc not in (0, 10, 11, 4)
+        self.installing = False
         self.available=rc==10
+        if not self.available:
+            self.app.dismiss_update_toast()
+        elif not silent:
+            self.app.update_toast_dismissed = False
         tag = " "+self.release.tag if self.release else ""
-        self.status={0:self.text("أنت تستخدم أحدث إصدار","Up to date"),
-                     10:self.text("يتوفر تحديث جديد","Miqat update available")+tag,
-                     11:self.text("اكتمل التحديث، أعد فتح التطبيق","Update complete. Reopen Miqat."),
-                     4:self.text("لم يكتمل التحديث","Update cancelled or incomplete")}.get(
-                        rc,self.text("تعذّر الاتصال بالمتجر. حاول لاحقًا.","Store unavailable. Try again later."))
+        self.set_status({0:('أنت تستخدم أحدث إصدار', 'Up to date', 'À jour', 'Auf dem neuesten Stand'),
+                     10:('يتوفر تحديث جديد', 'Miqat update available', 'Mise à jour de Miqat disponible', 'Miqat-Update verfügbar'),
+                     11:('اكتمل التحديث، أعد فتح التطبيق', 'Update complete. Reopen Miqat.', 'Mise à jour terminée. Rouvrez Miqat.', 'Update abgeschlossen. Miqat erneut öffnen.'),
+                     4:('لم يكتمل التحديث', 'Update cancelled or incomplete', 'Mise à jour annulée ou incomplète', 'Update abgebrochen oder unvollständig')}.get(
+                        rc,('تعذّر الاتصال بالمتجر. حاول لاحقًا.', 'Store unavailable. Try again later.', 'Boutique indisponible. Réessayez plus tard.', 'Store nicht verfügbar. Später erneut versuchen.')), tag if rc == 10 else "")
         self.render()
         if self.store and rc in (0,10):
             self.remember(checked_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
             self.render()
         if not self.available:
             return
+        if not silent:
+            self.app.show_update_toast()
         identity=self.repo+"@"+tag.strip().lstrip("v")
         seen=self.notified==identity or (not self.store and self.app.committed.get("notified_release")==identity)
         if seen and (silent or not self.store):
@@ -360,14 +432,8 @@ class Desktop:
         self.notified=identity
         if self.ready and not seen:
             try:
-                self.icon.notify(self.status+" · "+VERSION+" →"+tag if tag else self.status,"ميقات")
+                self.icon.notify(self.status+" · "+VERSION+" →"+tag if tag else self.status,self.title)
                 if not self.store:
                     self.remember(notified_release=identity)
             except (RuntimeError,OSError):
                 pass
-        if self.root.state() not in ("withdrawn","iconic"):
-            if self.store:
-                if messagebox.askyesno("ميقات",self.status+self.text("، هل تريد التحديث الآن؟"," · Update now?"),parent=self.root):
-                    self.run(True)
-            elif silent and messagebox.askyesno("ميقات",self.status+self.text("، هل تريد عرض التحديث؟"," · Show update?"),parent=self.root):
-                self.open_update()

@@ -3,6 +3,8 @@ import ctypes as c
 from ctypes import wintypes as w
 import math
 import tkinter as tk
+from tkinter import font
+from ui_text import tr
 import winreg
 
 user=c.WinDLL("user32")
@@ -118,23 +120,119 @@ def rounded_window(hwnd,width,height,radius):
         gdi.DeleteObject(region)
 
 
-def palette():
+CARD_WIDTH = 316
+CARD_HEIGHT = 70
+
+
+def palette(theme=None):
+    if theme == "light":
+        return "#f4f6fa","#172231","#097467"
+    if theme == "dark":
+        return "#102237","#f5f7fa","#82e6cc"
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
             if winreg.QueryValueEx(k,"SystemUsesLightTheme")[0]:
                 return "#f4f6fa","#172231","#097467"
     except OSError:
         pass
-    return "#202429","#f5f7fa","#72dfc1"
+    return "#102237","#f5f7fa","#82e6cc"
 
-def caption(name,minutes,ar,remaining):
+def caption(name, minutes, lang, remaining):
     if not remaining:
         return name
-    h,m=divmod(minutes,60)
-    if ar:
-        span=f"{h}:{m:02d}" if h else f"{m} د"
-        return f"{name}  |  باقي {span}"
-    return f"{name}  |  {h}h {m:02d}m left" if h else f"{name}  |  {m} min left"
+    h, m = divmod(minutes, 60)
+    short = f"{h}h {m:02d}m" if h else f"{m} min"
+    arabic = f"{h}:{m:02d}" if h else f"{m} د"
+    french = f"{h} h {m:02d} min" if h else f"{m} min"
+    german = f"{h} Std. {m:02d} Min." if h else f"{m} Min."
+    label = tr(lang, f"{short} left", f"باقي {arabic}", f"Dans {french}", f"Noch {german}")
+    return f"{name}  |  {label}"
+
+
+def panel_scale(info, fallback):
+    handle, _, work, _, _ = info
+    get_dpi = getattr(user, "GetDpiForWindow", None)
+    dpi = get_dpi(w.HWND(handle)) if get_dpi else 0
+    return min((work[2]-work[0]-12)/360, (work[3]-work[1]-12)/350,
+               max(.85, (dpi or fallback)/96))
+
+
+def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
+               rows=None, selected=False, tomorrow=False):
+    """Mirror positions, keeping each clock and translated label in its own box."""
+    cv.delete("all")
+    bg, fg, accent = colors
+    light = bg == "#f4f6fa"
+    tint = "#d7eee9" if light else "#194340"
+    muted = "#465866" if light else "#becdd9"
+    gold = "#805516" if light else "#edcb8d"
+    face = "Segoe UI"
+    rtl = lang == "ar"
+    expanded = rows is not None
+    width = 360 if expanded else CARD_WIDTH
+    surface = tint if selected else bg
+    cv.configure(bg=surface)
+
+    def px(n):
+        return round(n*scale)
+
+    def x(n):
+        return px(width-n if rtl else n)
+
+    def text(pos, y, value, size, limit, color, tag, end=False, bold=True):
+        weight = "bold" if bold else "normal"
+        f = font.Font(root=cv, family=face, size=-px(size), weight=weight)
+        while f.measure(value) > px(limit)-3 and size > 9:
+            size -= 1
+            f.configure(size=-px(size))
+        cv.create_text(x(pos), px(y), text=value, anchor="e" if rtl != end else "w",
+                       font=(face, -px(size), weight), fill=color, tags=tag)
+
+    def glyph(pos, y, prayer, color, fill):
+        cx, cy = x(pos), px(y)
+        def disc(r, dx, dy, ink):
+            cv.create_oval(cx+px(dx-r), cy+px(dy-r), cx+px(dx+r), cy+px(dy+r),
+                           fill=ink, outline="")
+        if prayer in ("Fajr", "Isha", "Maghrib"):
+            disc(10, 0, 0, color)
+            disc(9, 4, -4, fill)
+            disc(1.7, 7, -6, color)
+        else:
+            disc(5, 0, 0, color)
+            for n in range(8):
+                dx, dy = math.cos(n*math.pi/4), math.sin(n*math.pi/4)
+                cv.create_line(cx+px(8*dx), cy+px(8*dy), cx+px(11*dx), cy+px(11*dy),
+                               fill=color, width=px(2), capstyle=tk.ROUND)
+
+    cy = 42 if expanded else CARD_HEIGHT // 2
+    fill = bg if selected else tint
+    # A crescent or solar medallion, followed by separate name and time
+    # columns so Windows bidi handling never rearranges the two values.
+    cv.create_oval(x(12), px(cy-22), x(56), px(cy+22), fill=fill, outline="")
+    cv.create_arc(x(12), px(cy-22), x(56), px(cy+22), start=40, extent=100,
+                  style=tk.ARC, outline=gold, width=px(2))
+    glyph(34, cy, code, gold, fill)
+    label_y = cy-11 if subtitle else cy
+    clock_space = 76 if lang in ("fr", "de") else 99
+    text(68, label_y, name, 21 if expanded else 19, width-94-clock_space, fg, "name")
+    text(width-16, label_y, clock, 21, clock_space, accent, "time", True)
+    if subtitle:
+        text(68, cy+13, subtitle, 15, width-82, muted, "countdown", bold=False)
+    if not expanded:
+        return
+    cv.create_line(px(20), px(79), px(340), px(79), fill=tint, width=px(2))
+    text(20, 96, tr(lang, "Today’s prayers", "مواقيت اليوم", "Prières du jour",
+                     "Heutige Gebete"), 14, 315, muted, "heading")
+    for i, (key, title, value) in enumerate(rows):
+        y = 132 + 48*i
+        active = key == code and not tomorrow
+        color = accent if active else fg
+        if active:
+            cv.create_line(px(32), px(y), px(328), px(y), fill=tint, width=px(42), capstyle=tk.ROUND)
+        glyph(34, y, key, color if active else muted, tint if active else bg)
+        text(60, y, title, 18, 167, color, ("prayer", key), bold=active)
+        text(336, y, value, 18, 104, color, ("clock", key), True, active)
+
 
 class Counter:
     def __init__(self,app):
@@ -174,28 +272,30 @@ class Counter:
                 self.stop()
             return
         now=a.now_for_location()
-        ar=a.language.get()=="ar"
-        key=(now.date(),now.hour,now.minute,now.fold,ar,tuple(a.timings.items()),id(a.tomorrow),prefs["remaining"])
-        if key!=self.key:
-            if self.popup and (not self.key or key[0]!=self.key[0] or key[4:6]!=self.key[4:6]):
-                self.dismiss()
-            item=a.next_prayer()
-            if not item:
-                self.stop()
-                return
-            code,name,target=item
-            mins=max(1,math.ceil((target.timestamp()-now.timestamp())/60))
-            if self.popup and self.next_code!=code:
-                self.dismiss()
-            self.next_code=code
-            self.text=caption(name,mins,ar,prefs["remaining"])
-            self.key=key
+        lang = a.language.get()
+        item = a.next_prayer()
+        if not item:
+            self.stop()
+            return
+        code, name, target = item
+        mins = max(1, math.ceil((target.timestamp()-now.timestamp())/60))
+        self.next_code = code
+        self.text = caption(name, mins, lang, prefs["remaining"])
+        self.tomorrow = target.date() != now.date()
+        subtitle = self.text.partition("  |  ")[2]
+        if self.tomorrow:
+            day = tr(lang, "Tomorrow", "غدًا", "Demain", "Morgen")
+            subtitle = day + (" · " + subtitle if subtitle else "")
+        self.card = (lang, name, a.target_clock(target), subtitle, code)
+        self.key = (self.card, tuple(a.counter_rows()), self.tomorrow)
         front=foreground() if prefs["hide_full"] else None
-        colors=palette()
+        colors=palette(a.theme.get())
         active=set()
         for info in bars():
             h,screen,work,bar,left=info
             if covers(front,screen):
+                continue
+            if work[2]-work[0] < 200 or work[3]-work[1] < 200:
                 continue
             active.add(h)
             if h not in self.windows:
@@ -204,7 +304,7 @@ class Counter:
                 win.overrideredirect(True)
                 win.attributes("-toolwindow",True)
                 win.attributes("-topmost",True)
-                win.label=tk.Label(win,font=("Segoe UI",10,"bold"),padx=12,pady=7,cursor="hand2")
+                win.label=tk.Canvas(win,bd=0,highlightthickness=0,cursor="hand2")
                 win.label.pack(fill="both",expand=True)
                 win.label.bind("<Button-1>",lambda e,k=h:self.show(k))
                 win.label.bind("<Enter>",lambda e,k=h:self.paint_button(k,True))
@@ -212,27 +312,25 @@ class Counter:
                 win.last=None
                 self.windows[h]=win
             win=self.windows[h]
-            state=(info,colors,self.text)
-            if win.last!=state:
-                if win.last and win.last[:2]!=state[:2]:
-                    self.dismiss()
-                win.label.configure(text="☾  "+self.text,bg=colors[0],fg=colors[1],
-                                    highlightthickness=0,bd=0)
-                win.label.update_idletasks()
-                win.size=(win.label.winfo_reqwidth(),win.label.winfo_reqheight())
-                win.last=state
+            scale = panel_scale(info, a.root.winfo_fpixels("1i"))
+            state = (info, colors, scale, self.key)
+            changed = win.last != state
+            if changed:
+                win.size = round(CARD_WIDTH*scale), round(CARD_HEIGHT*scale)
+                win.last = state
                 self.paint_button(h)
             xy=anchor(info,*win.size)
             if getattr(win,"placed",None)!=(xy,win.size):
-                if self.popup and self.open_bar==h:
-                    self.dismiss()
-                self.place(win,xy,win.size,8)
+                self.place(win,xy,win.size,round(17*scale))
+                changed = True
                 win.placed=(xy,win.size)
             else:
                 # Explorer can raise its topmost taskbar after a tray interaction.
                 point=w.POINT(xy[0]+win.size[0]//2,xy[1]+win.size[1]//2)
                 if user.GetAncestor(user.WindowFromPoint(point),2)==h:
                     user.SetWindowPos(user.GetParent(win.winfo_id()),-1,0,0,0,0,0x13)
+            if changed and self.popup and self.open_bar == h:
+                self.paint_popup(h)
         for h in set(self.windows)-active:
             if self.popup and self.open_bar==h:
                 self.dismiss()
@@ -242,17 +340,30 @@ class Counter:
         win=self.windows.get(h)
         if not win or not win.last:
             return
-        bg,fg,accent=win.last[1]
-        selected=self.popup is not None and self.open_bar==h
-        tint="#d1eee8" if bg=="#f4f6fa" else "#174543"
-        win.label.configure(bg=tint if hover or selected else bg,fg=accent if selected else fg)
+        _, colors, scale, _ = win.last
+        lang, name, clock, subtitle, code = self.card
+        selected = self.popup is not None and self.open_bar == h
+        draw_panel(win.label, scale, lang, colors, name, clock, subtitle, code,
+                   selected=selected or hover)
+
+    def paint_popup(self, h):
+        win = self.windows[h]
+        info, colors, scale, _ = win.last
+        lang, name, clock, subtitle, code = self.card
+        p = self.popup
+        size = round(360*scale), round(350*scale)
+        draw_panel(p.canvas, scale, lang, colors, name, clock, subtitle, code,
+                   self.key[1], tomorrow=self.tomorrow)
+        button = bounds(user.GetParent(win.winfo_id()))
+        self.place(p, flyout_position(info, button, *size), size, round(18*scale))
 
     def place(self,win,xy,size,radius):
         width,height=size
         x,y=xy
-        win.geometry(f"{width}x{height}+{x}+{y}")
+        win.geometry(f"{width}x{height}")  # SetWindowPos takes signed screen coordinates.
         win.update_idletasks()
         if win.state()=="withdrawn":
+            user.SetWindowPos(user.GetParent(win.winfo_id()), -1, x, y, width, height, 0x10)
             if hasattr(win,"label"):
                 handle=w.HWND(user.GetParent(win.winfo_id()))
                 style=user.GetWindowLongW(handle,-20)
@@ -272,7 +383,7 @@ class Counter:
         win=self.windows.get(h)
         if not win or not self.app.timings:
             return
-        info,(bg,fg,accent),_=win.last
+        bg=win.last[1][0]
         self.open_bar=h
         p=self.popup=tk.Toplevel(self.app.root,bg=bg)
         p.withdraw()
@@ -280,45 +391,9 @@ class Counter:
         p.attributes("-toolwindow",True)
         p.attributes("-topmost",True)
         self.paint_button(h)
-        ar=self.app.language.get()=="ar"
-        scale=max(.85,self.app.root.winfo_fpixels("1i")/96)
-        def px(n):
-            return round(scale*n)
-        width,height=px(278),px(260)
-        cv=tk.Canvas(p,width=width,height=height,bg=bg,bd=0,highlightthickness=0)
-        cv.pack()
-        border="#c8d1d6" if bg=="#f4f6fa" else "#48555d"
-        tint="#d1eee8" if bg=="#f4f6fa" else "#194340"
-        cv.create_text(px(259 if ar else 19),px(25),anchor="e" if ar else "w",
-                       text="مواقيت اليوم" if ar else "Today's prayers",fill=fg,
-                       font=("Segoe UI",-px(17),"bold"))
-        cv.create_line(px(17),px(49),px(261),px(49),fill=border)
-        for i,(code,name,clock) in enumerate(self.app.counter_rows()):
-            y=px(76+39*i)
-            active=code==self.next_code
-            color=accent if active else fg
-            if active:
-                cv.create_line(px(26),y,px(252),y,fill=tint,width=px(35),capstyle=tk.ROUND)
-            face=("Segoe UI",-px(15),"bold" if active else "normal")
-            cv.create_text(px(226 if ar else 52),y,anchor="e" if ar else "w",
-                           text=name,fill=color,font=face,tags=("prayer",code))
-            cv.create_text(px(23 if ar else 255),y,anchor="w" if ar else "e",
-                           text=clock,fill=color,font=face,tags=("clock",code))
-            x=px(249 if ar else 29)
-            moon=i in (0,3,4)
-            r=px(8 if moon else 5)
-            cv.create_oval(x-r,y-r,x+r,y+r,outline=color,width=px(2),fill=color if moon else "")
-            if moon:
-                cv.create_oval(x-r+px(4),y-r-px(3),x+r+px(4),y+r-px(3),
-                               fill=tint if active else bg,outline="")
-            else:
-                for n in range(8):
-                    dx,dy=math.cos(n*math.pi/4),math.sin(n*math.pi/4)
-                    cv.create_line(x+dx*px(8),y+dy*px(8),x+dx*px(11),y+dy*px(11),
-                                   fill=color,width=px(2))
-        p.canvas=cv
+        p.canvas = tk.Canvas(p, bd=0, highlightthickness=0)
+        p.canvas.pack(fill="both", expand=True)
         p.bind("<Escape>",lambda e:self.dismiss())
-        button=bounds(user.GetParent(win.winfo_id()))
-        self.place(p,flyout_position(info,button,width,height),(width,height),px(13))
+        self.paint_popup(h)
         p.focus_force()
         p.bind("<FocusOut>",lambda e:self.dismiss() if self.popup is p else None)

@@ -3,7 +3,83 @@ from PIL import Image, ImageDraw, ImageTk, ImageOps
 from pathlib import Path
 from datetime import timedelta
 import math
-import adhkar
+from ui_text import tr
+
+
+FOOTER_SECONDS = 12
+FOOTER_PHRASES = {
+    "en": (
+        "Glory and praise be to Allah, glory to Allah the Magnificent",
+        "Send blessings upon the Prophet",
+        "Glory and praise be to Allah",
+        "I seek Allah’s forgiveness and repent to Him",
+        "There is no power or strength except through Allah",
+        "Glory to Allah, praise to Allah, Allah is greatest",
+        "There is no god but Allah",
+        "Glory be to Allah, the Magnificent",
+        "All praise belongs to Allah",
+        "My Lord, increase me in knowledge",
+        "Allah is sufficient for me",
+        "My Lord, forgive me and have mercy on me",
+        "I put my trust in Allah",
+        "Allah is the Greatest",
+    ),
+    "ar": (
+        "سبحان الله وبحمده، سبحان الله العظيم",
+        "صلِّ على النبي ﷺ",
+        "سبحان الله وبحمده",
+        "أستغفر الله وأتوب إليه",
+        "لا حول ولا قوة إلا بالله",
+        "سبحان الله، والحمد لله، والله أكبر",
+        "لا إله إلا الله",
+        "سبحان الله العظيم",
+        "الحمد لله",
+        "ربِّ زدني علمًا",
+        "حسبي الله",
+        "ربِّ اغفر لي وارحمني",
+        "توكلت على الله",
+        "الله أكبر",
+    ),
+    "fr": (
+        "Gloire et louange à Allah, gloire à Allah le Magnifique",
+        "Prie pour que la bénédiction d’Allah soit sur le Prophète",
+        "Gloire et louange à Allah",
+        "Je demande pardon à Allah et me repens auprès de Lui",
+        "Il n’y a de force ni de puissance qu’en Allah",
+        "Gloire à Allah, louange à Allah, Allah est le plus grand",
+        "Il n’y a de divinité qu’Allah",
+        "Gloire à Allah le Magnifique",
+        "Toute louange revient à Allah",
+        "Seigneur, accrois mon savoir",
+        "Allah me suffit",
+        "Seigneur, pardonne-moi et fais-moi miséricorde",
+        "Je place ma confiance en Allah",
+        "Allah est le plus grand",
+    ),
+    "de": (
+        "Gepriesen und gelobt sei Allah, gepriesen sei Allah, der Erhabene",
+        "Bitte Allah um Segen für den Propheten",
+        "Gepriesen und gelobt sei Allah",
+        "Ich bitte Allah um Vergebung und wende mich Ihm reumütig zu",
+        "Es gibt keine Macht und keine Kraft außer durch Allah",
+        "Gepriesen sei Allah, Lob sei Allah, Allah ist am größten",
+        "Es gibt keinen Gott außer Allah",
+        "Gepriesen sei Allah, der Erhabene",
+        "Alles Lob gebührt Allah",
+        "Mein Herr, mehre mein Wissen",
+        "Allah genügt mir",
+        "Mein Herr, vergib mir und erbarme Dich meiner",
+        "Ich vertraue auf Allah",
+        "Allah ist am größten",
+    ),
+}
+
+
+def footer_phrase(lang, timestamp):
+    phrases = FOOTER_PHRASES[lang]
+    return phrases[int(timestamp // FOOTER_SECONDS) % len(phrases)]
+
+
 
 def icon(d, x, y, r, i, gold, fill):
     pen=max(2,round(r*.10))
@@ -65,6 +141,9 @@ def paint(app,prayers,strings):
     next_target = item[2] if item else None
     current_code = active if iq_start is not None else None
     hero_code = current_code or (next_code if next_target and next_target.date() == now.date() else 'Isha')
+    light = app.theme.get() == "light"
+    hero_text = c["text"] if light else "white"
+    hero_accent = c["selection"] if light else "#FFE6BB"
     key=(w,h,app.theme.get(),rtl,active,hero_code)
     if getattr(app,'_main_canvas_cache_key',None)!=key:
         im=Image.new('RGB',(w,h),c['bg'])
@@ -73,12 +152,14 @@ def paint(app,prayers,strings):
         if not asset.exists():
             asset = Path(__file__).with_name("prayer_hero.png")
         size = photo_width, hero
-        photo = Image.new("RGB", size, "#102334")
+        photo = Image.new("RGB", size, c["panel"])
         if asset.exists():
             with Image.open(asset) as src:
                 scene = ImageOps.fit(src.convert("RGB"), size, method=Image.Resampling.LANCZOS)
             # Darken the countdown region without obscuring the skyline.
             shade = Image.linear_gradient("L").resize(size).point(lambda v: 84 + abs(v - 135) * .75)
+            if light:
+                shade = shade.point(lambda v: v * .45)
             photo = Image.composite(scene, photo, shade)
         mask = Image.new("L", size)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, photo_width-1, hero-1), 18, fill=255)
@@ -130,11 +211,13 @@ def paint(app,prayers,strings):
     def rule(x1,x2,y):
         if x2>x1:canvas.create_line(x1,y,x2,y,fill=c["border"])
     txt = strings[lang]
-    heading = ('المتبقي على إقامة صلاة' if rtl else 'Time until iqamah') if iq_start else txt['next']
-    label(mid, top+hero*.21, heading, 23, True, "#FFE6BB", limit=photo_width*.9)
+    heading = txt["current"] if iq_start else txt['next']
+    label(mid, top+hero*.21, heading, 23, True, hero_accent, limit=photo_width*.9)
     if item:
         code,name,target=item
         remaining=max(0,math.ceil(target.timestamp()-now.timestamp()))
+        if iq_start:
+            remaining = max(0, int(now.timestamp()-iq_start.timestamp()))
         start=iq_start
         if not start:
             prev=prayers[[p[0] for p in prayers].index(code)-1][0]
@@ -145,43 +228,45 @@ def paint(app,prayers,strings):
             after=start+timedelta(minutes=app.iq_delay(kind))
             if after<=now and after<target:start=after
         fraction=max(0,min(1,1-remaining/max(1,target.timestamp()-start.timestamp())))
-        label(mid, top+hero*.37, name, 58, True, "white", limit=photo_width*.88)
-        label(mid, top+hero*.49, app.target_clock(target), 26, True, "#FFE6BB")
-        label(mid, top+hero*.65, f'{remaining//3600:02}:{remaining//60%60:02}:{remaining%60:02}',
-              52, True, "white", limit=photo_width*.86)
+        label(mid, top+hero*.37, name, 58, True, hero_text, limit=photo_width*.88)
+        label(mid, top+hero*.49, app.target_clock(target), 26, True, hero_accent)
+        timer = app.format_elapsed(remaining, lang) if iq_start else f'{remaining//3600:02}:{remaining//60%60:02}:{remaining%60:02}'
+        label(mid, top+hero*.65, timer,
+              52, True, hero_text, limit=photo_width*.86)
+        if iq_start:
+            fraction = min(1, remaining / 1800)
         y = top + hero*.77
         span = photo_width*.68
         start_x = mid + span/2 if rtl else mid - span/2
         x = start_x + (-span if rtl else span)*fraction
         canvas.create_line(mid-span/2, y, mid+span/2, y, width=4, fill="#647583")
-        canvas.create_line(start_x, y, x, y, width=4, fill="#FFE6BB")
-        canvas.create_oval(x-5, y-5, x+5, y+5, fill="white", outline="")
+        canvas.create_line(start_x, y, x, y, width=4, fill=hero_accent)
+        canvas.create_oval(x-5, y-5, x+5, y+5, fill=hero_text, outline="")
         if getattr(app, "estimated", False):
-            label(mid, top+hero*.9, 'مواقيت تقديرية عند خط عرض ٤٨٫٥°' if rtl else 'Estimated at latitude 48.5°',
-                  18, True, "white", limit=photo_width*.92)
+            label(mid, top+hero*.9, tr(lang, "Estimated at latitude 48.5°", "مواقيت تقديرية عند خط عرض ٤٨٫٥°", "Estimation à 48,5° de latitude", "Schätzung bei 48,5° Breite"),
+                  18, True, hero_text, limit=photo_width*.92)
     else:
-        label(mid, top+hero*.5, app.status.get(), 25, True, "white", limit=photo_width*.9)
+        label(mid, top+hero*.5, app.status.get(), 25, True, hero_text, limit=photo_width*.9)
     hijri, greg = app.display_dates()
     leading, trailing = ("e", "w") if rtl else ("w", "e")
-    overview = "نظرة عامة" if rtl else "Prayer overview"
-    label(w / 2, top * .22, overview, 28, True, ink, limit=w * .42, family="Aptos Display")
-    label(outer if rtl else w-outer, top*.32, greg, 22, True, anchor=trailing, limit=w*.55)
+    overview = tr(lang, "Prayer overview", "نظرة عامة", "Aperçu des prières", "Gebetsübersicht")
+    label(w / 2, top * .22, overview, 28, True, ink, limit=w*.34, family="Aptos Display")
+    label(outer if rtl else w-outer, top*.32, greg, 22, True, anchor=trailing, limit=w*.29)
     label(outer if rtl else w-outer, top*.68, hijri + (" هـ" if rtl and hijri != "—" else ""),
-          19, False, c["muted"], trailing, w*.55)
+          19, False, c["muted"], trailing, w*.29)
     for i, (code, ar) in enumerate(prayers):
         y = top + stride*i
         fg = "white" if active == code else ink
         x = column + cw*(.78 if rtl else .21)
         label(x, y+row_height*.34, app.display_prayer_name(code, ar, lang), 25, True, fg, leading, cw*.42)
-        iq = app.target_clock(item[2]) if iq_start and active == code else app.iq_clock(code, now)
-        label(x, y+row_height*.69, ("الإقامة  " if rtl else "Iqamah  ")+iq, 17, False,
+        iq = app.iq_clock(code, now)
+        label(x, y+row_height*.69, tr(lang, "Iqamah  ", "الإقامة  ", "Iqama  ", "Iqama  ")+iq, 17, False,
               "#FFE6BB" if active == code else c["muted"], leading, cw*.46)
         label(column+cw*(.05 if rtl else .95), y+row_height*.5, app.clock_label(code, lang),
               27, True, fg, trailing, cw*.32)
     mid = w/2
     y=h*.956
-    phrases=(('سبحان الله وبحمده، سبحان الله العظيم','Glory and praise be to Allah, the Almighty'),)+adhkar.PHRASES
-    phrase=phrases[int(now.timestamp()//60)%len(phrases)][0 if rtl else 1]
+    phrase = footer_phrase(lang, now.timestamp())
     box=label(mid,y,phrase,25,True,limit=w*.63)
     for x in (box[0]-28*scale,box[2]+28*scale):
         for angle in (0,math.pi/4):

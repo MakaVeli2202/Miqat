@@ -1,5 +1,7 @@
 """Local adhkar schedule and the compact reminder banner."""
 import math
+from ui_text import tr
+from home_view import FOOTER_PHRASES
 import random
 import time
 from tkinter import font
@@ -7,15 +9,7 @@ from tkinter import font
 from PIL import Image, ImageDraw, ImageTk
 
 
-PHRASES = (
-    ("صلِّ على النبي ﷺ", "Send blessings upon the Prophet"),
-    ("سبحان الله وبحمده", "Glory and praise be to Allah"),
-    ("أستغفر الله وأتوب إليه", "I seek Allah’s forgiveness and repent to Him"),
-    ("لا حول ولا قوة إلا بالله", "There is no power or strength except through Allah"),
-    ("سبحان الله، والحمد لله، والله أكبر", "Glory to Allah, praise to Allah, Allah is greatest"),
-    ("لا إله إلا الله", "There is no god but Allah"),
-    ("سبحان الله العظيم", "Glory be to Allah, the Magnificent"),
-)
+PHRASES = tuple(zip(FOOTER_PHRASES["ar"], FOOTER_PHRASES["en"]))
 WIDTH, HEIGHT = 436, 78
 
 
@@ -33,7 +27,7 @@ class Schedule:
 
     def phrase(self, language):
         self.last = random.choice([p for p in PHRASES if p != self.last])
-        return self.last[0 if language == "ar" else 1]
+        return FOOTER_PHRASES[language][PHRASES.index(self.last)]
 
 
 def _backdrop(rtl):
@@ -74,17 +68,29 @@ def _backdrop(rtl):
     return image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
 
 
-def draw_banner(canvas, phrase, lang):
+def banner_surface(rtl, theme):
+    from PIL import ImageOps
+    base = _backdrop(rtl)
+    if theme != "light":
+        return base
+    background = ImageOps.colorize(base.convert("L"), "#f2faf7", "#559489")
+    background.putalpha(base.getchannel("A"))
+    return background
+
+
+def draw_banner(canvas, phrase, lang, theme="dark"):
     rtl = lang == "ar"
-    canvas.backdrop = ImageTk.PhotoImage(_backdrop(rtl), master=canvas)
+    light = theme == "light"
+    background = banner_surface(rtl, theme)
+    canvas.backdrop = ImageTk.PhotoImage(background, master=canvas)
     canvas.create_image(0, 0, image=canvas.backdrop, anchor="nw")
     x, anchor = (WIDTH-82, "e") if rtl else (82, "w")
-    canvas.create_text(x, 20, text="تذكير بالأذكار" if rtl else "Dhikr reminder",
-                       font=("Segoe UI", -14, "bold"), fill="#90e2cd", anchor=anchor)
+    canvas.create_text(x, 20, text=tr(lang, "Dhikr reminder", "تذكير بالأذكار", "Rappel de dhikr", "Dhikr-Erinnerung"),
+                       font=("Segoe UI", -14, "bold"), fill="#12665C" if light else "#90e2cd", anchor=anchor)
     face = font.Font(root=canvas, family="Tahoma" if rtl else "Segoe UI",
                      size=-22 if rtl else -18, weight="bold")
     while face.measure(phrase) > WIDTH - 100 and abs(face.cget("size")) > 14:
         face.configure(size=face.cget("size") + 1)
     canvas.phrase_font = face
-    canvas.create_text(x, 49, text=phrase, fill="#f4faf9", anchor=anchor, font=face,
+    canvas.create_text(x, 49, text=phrase, fill="#1E2936" if light else "#f4faf9", anchor=anchor, font=face,
                        width=WIDTH-100, justify="right" if rtl else "left")

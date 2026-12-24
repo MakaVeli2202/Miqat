@@ -58,7 +58,7 @@ class LanguageTest(WindowTest):
         arabic = tuple(app.language_box["values"]).index("العربية")
         self.choose(app.language_box, english)
         self.assertEqual(app.status.get(), "Updating prayer times…")
-        self.assertEqual(tuple(app.theme_box["values"]), ("Blue", "Midnight", "Light", "Violet"))
+        self.assertEqual(tuple(app.theme_box["values"]), ("Midnight", "Light"))
         for i, location in enumerate(list(m.COUNTRY_OPTIONS.values())[:10]):
             self.choose(app.country_box, i)
             self.assertEqual(app.country.get(), location["api"])
@@ -66,7 +66,7 @@ class LanguageTest(WindowTest):
         self.choose(app.country_box, 0)
         self.choose(app.city_box, 1)
         self.choose(app.lead_box, 2)
-        self.choose(app.theme_box, 2)
+        self.choose(app.theme_box, 1)
         self.assertEqual(app.theme.get(), "light")
         self.choose(app.language_box, arabic)
         self.assertEqual((app.country.get(), app.city.get(), app.theme_box.get(), app.lead_box.get()),

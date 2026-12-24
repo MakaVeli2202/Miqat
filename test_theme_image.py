@@ -3,7 +3,7 @@ import main as m
 class ThemeImageTest(WindowTest):
     def test_switch(self):
         a=self.app
-        for index in (2, 0, 2):
+        for index in (1, 0, 1):
             self.choose(a.theme_box,index)
             a.show_page('main')
             self.root.update()

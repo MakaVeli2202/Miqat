@@ -7,6 +7,18 @@ from test_language import WindowTest
 
 
 class PrayerSettingsTest(WindowTest):
+    def test_offset_results_render_after_timings_load_without_click(self):
+        a = self.app
+        a.base_timings = {"Fajr": "06:00", "Sunrise": "07:15", "Dhuhr": "12:00",
+                          "Asr": "15:00", "Maghrib": "18:00", "Isha": "19:30"}
+        a.timings = dict(a.base_timings)
+        a.draw_schedule()
+        self.assertEqual(a.offset_adjusted["Fajr"]["text"], m.format_clock("06:00", a.language.get()))
+        self.assertEqual(a.offset_adjusted["Sunrise"]["text"], m.format_clock("07:15", a.language.get()))
+        a.adjust_offset("Fajr", 2)
+        self.assertEqual(a.offset_vars["Fajr"].get(), "2")
+        self.assertEqual(a.offset_adjusted["Fajr"]["text"], m.format_clock("06:02", a.language.get()))
+
     def test_defaults_and_legacy(self):
         self.assertEqual(self.app.lead_minutes, 5)
         m.save_settings({"enabled": False, "lead_minutes": 10})
