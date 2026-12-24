@@ -5,7 +5,6 @@ import math
 import tkinter as tk
 from tkinter import font
 from ui_text import tr
-import winreg
 
 user=c.WinDLL("user32")
 user.FindWindowExW.restype=w.HWND
@@ -124,18 +123,12 @@ CARD_WIDTH = 316
 CARD_HEIGHT = 70
 
 
-def palette(theme=None):
+def palette(theme="dark"):
+    """The card and popup follow the selected Miqat theme on every monitor."""
     if theme == "light":
-        return "#f4f6fa","#172231","#097467"
-    if theme == "dark":
-        return "#102237","#f5f7fa","#82e6cc"
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
-            if winreg.QueryValueEx(k,"SystemUsesLightTheme")[0]:
-                return "#f4f6fa","#172231","#097467"
-    except OSError:
-        pass
-    return "#102237","#f5f7fa","#82e6cc"
+        return "#f4f6fa", "#172231", "#097467"
+    return "#102237", "#f5f7fa", "#82e6cc"
+
 
 def caption(name, minutes, lang, remaining):
     if not remaining:

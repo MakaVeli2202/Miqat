@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parent
 SOURCES = ("*.py", "*.spec", "*.iss", "*.txt", "*.md", "*.bat", "*.ps1", "*.ico",
            "Miqat-brand-mark.png", "Miqat-mark.png", "Miqat-notification-bg.png",
            "Miqat-preferences-bg.png", "Miqat-preferences-bg-v2.png", "Miqat-sidebar-bg.png",
-           "Miqat-ui-icons.png", "Salati-logo.png", "Salati.png", "hero_asr.png", "hero_dhuhr.png",
+           "Miqat-ui-icons.png", "hero_asr.png", "hero_dhuhr.png",
            "hero_fajr.png", "hero_isha.png", "hero_maghrib.png", "prayer_background.png",
-           "prayer_day.png", "prayer_hero.png", "salati-app-icon.png", "settings_background.png",
+           "prayer_hero.png",
            "*.ttf", "places.zip", "LICENSE", ".gitignore", ".github/workflows/*.yml",
            "build/notices/*", "build/store/*.xml", "build/store/*.cs", "build/store/Assets/*.png",
            "adhan_audio/*.wav")
@@ -84,6 +84,8 @@ def build(tag, repo, iscc):
                 if z.testzip():
                     raise RuntimeError("Failed ZIP verification")
         shutil.copyfile(exe, dest/exe.name)
+        # Keep the local standalone executable aligned with the tested installer.
+        shutil.copyfile(work/"dist/Miqat.exe", dest/"Miqat.exe")
         print("Release ready:", tag, repo, dest)
 
 

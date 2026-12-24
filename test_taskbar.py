@@ -62,7 +62,15 @@ class Integration(WindowTest):
             cv=panel.canvas
             self.assertEqual(len(cv.find_withtag("prayer")),5)
             self.assertEqual(len(cv.find_withtag("clock")),5)
-            self.assertEqual(cv.itemcget("Maghrib","fill"),tb.palette()[2])
+            for theme in ("light", "dark"):
+                a.theme.set(theme)
+                self.c.tick()
+                self.assertIs(self.c.popup, panel)
+                self.assertEqual(cv.itemcget("Maghrib","fill"), tb.palette(theme)[2])
+                self.assertEqual(cv["bg"], tb.palette(theme)[0])
+                self.assertEqual(win.label.itemcget("time", "fill"), tb.palette(theme)[2])
+                # Opening the flyout tints the selected card.
+                self.assertNotEqual(win.label["bg"], cv["bg"])
             self.assertTrue(tb.covers(work,tb.bounds(tb.user.GetParent(panel.winfo_id()))))
             win.label.event_generate("<Button-1>")
             self.root.update()

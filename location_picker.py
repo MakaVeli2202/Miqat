@@ -7,7 +7,7 @@ tested without a desktop session.
 
 from dataclasses import dataclass
 import unicodedata
-from typing import Iterable, Sequence
+from typing import Sequence
 
 
 def normalize(value: str) -> str:
@@ -64,8 +64,3 @@ class TypeToFilter:
             ),
             None,
         )
-
-
-def options_from_pairs(pairs: Iterable[tuple[str, str]]) -> tuple[PickerOption, ...]:
-    """Build options from ``(display_value, alternate_value)`` pairs."""
-    return tuple(PickerOption(display, (alternate,)) for display, alternate in pairs)

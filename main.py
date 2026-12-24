@@ -1177,20 +1177,6 @@ class PrayerDesk:
                   selectbackground=[("readonly", field), ("focus", c["selection"]), ("!focus", field)],
                   selectforeground=[("readonly", c["text"]), ("focus", "white"), ("!focus", c["text"])],
                   bordercolor=edge, lightcolor=edge, darkcolor=edge)
-        style.configure("Prayer.Profile.TCombobox", fieldbackground=c["accent2"], background=c["accent2"],
-                        foreground=c["panel"], arrowcolor=c["panel"], insertcolor=c["panel"],
-                        bordercolor=c["accent2"], lightcolor=c["accent2"], darkcolor=c["accent2"],
-                        borderwidth=0, relief="flat", padding=(8, 5), arrowsize=14)
-        style.map("Prayer.Profile.TCombobox", fieldbackground=[("!disabled", c["accent2"])],
-                  background=[("!disabled", c["accent2"])],
-                  foreground=[("!disabled", c["panel"])])
-        style.configure("Prayer.TSpinbox", fieldbackground=field, background=field,
-                        foreground=c["text"], arrowcolor=c["accent2"], insertcolor=c["text"],
-                        bordercolor=border, lightcolor=border, darkcolor=border,
-                        borderwidth=1, relief="flat", padding=(SPACE["md"], CONTROL_PAD_Y), arrowsize=14)
-        style.map("Prayer.TSpinbox", fieldbackground=[("!disabled", field)],
-                  foreground=[("disabled", c["muted"]), ("!disabled", c["text"])], bordercolor=edge,
-                  lightcolor=edge, darkcolor=edge)
         style.configure("Horizontal.TScale", background=c["switch"], troughcolor=c["row_border"], sliderlength=22,
                         bordercolor=border, lightcolor=c["accent"], darkcolor=c["accent"])
 
@@ -1205,9 +1191,6 @@ class PrayerDesk:
 
         offsets_card = self._settings_card(right, "offsets", "ضبط أوقات الصلاة", "Prayer time adjustments")
         self.offset_bg = self.colors.get("card", self.colors["panel2"])
-        self.offset_title = Label(offsets_card, bg=self.offset_bg, fg=self.colors["accent2"],
-                                  font=self._font(11, True), anchor="e")
-        self.offset_title.configure(font=self._ui_font(15, True))
         self.offset_note = Label(offsets_card, bg=self.offset_bg, fg=self.colors["muted"],
                                  font=self._font(9), anchor="e", justify="right", wraplength=620)
         self.offset_note.configure(font=self._ui_font(14))
@@ -1217,14 +1200,13 @@ class PrayerDesk:
         self.schedule_preview.bind("<Configure>", lambda _event: self.paint_schedule_preview())
         self._schedule_preview_photos = []
         self.offset_vars = {}
-        self.offset_labels = {}
         self.offset_entries = {}
         self.offset_calculated = {}
         self.offset_adjusted = {}
         self.offset_controls = {}
         self._schedule_control_windows = {}
         self._schedule_result_windows = {}
-        for i, (code, arabic_name) in enumerate(DISPLAY_PRAYERS):
+        for code, _ in DISPLAY_PRAYERS:
             var = StringVar(value=str(self.settings.get("prayer_offsets", {}).get(code, 0)))
             control = Frame(self.schedule_preview, bg=self.colors["panel2"], bd=0)
             minus = Button(control, text="−", command=lambda key=code: self.adjust_offset(key, -1),
@@ -1244,12 +1226,9 @@ class PrayerDesk:
             control.grid_columnconfigure(0, weight=1, minsize=42)
             control.grid_columnconfigure(1, weight=1, minsize=42)
             control.grid_columnconfigure(2, weight=1, minsize=42)
-            label = Label(control, bg=self.colors["panel2"], fg=self.colors["text"], font=self._ui_font(1))
-            icon = Label(control, bg=self.colors["panel2"], image=None)
             adjusted = Label(self.schedule_preview, bg=self.colors["panel2"], fg=self.colors["text"],
                              font=self._ui_font(17, True), anchor="w")
             self.offset_vars[code] = var
-            self.offset_labels[code] = (label, arabic_name, icon)
             self.offset_entries[code] = value
             self.offset_calculated[code] = Label(self.schedule_preview, font=self._ui_font(13))
             self.offset_adjusted[code] = adjusted
@@ -1618,7 +1597,6 @@ class PrayerDesk:
     def translate_offsets(self):
         rtl = self.language.get() == "ar"
         side = "e" if rtl else "w"
-        self.offset_title.configure(text=tr(self.language.get(), "Adjust calculated prayer times", "تعديل وقت الصلاة", "Ajuster les horaires de prière", "Gebetszeiten anpassen"))
         self.offset_note.configure(
             text=tr(self.language.get(),
                     "Use −/+ or enter minutes (±180). The original time appears above the adjusted time.",
@@ -1627,8 +1605,6 @@ class PrayerDesk:
                     "Mit −/+ ändern oder Minuten eingeben (±180). Oben steht die ursprüngliche Zeit, darunter die angepasste."),
             anchor=side, justify="right" if rtl else "left")
         self.offset_reset.configure(text=tr(self.language.get(), "Reset all adjustments", "إعادة الأصفار", "Réinitialiser les horaires", "Anpassungen zurücksetzen"))
-        for code, (label, arabic_name, icon) in self.offset_labels.items():
-            label.configure(text=self.display_prayer_name(code, arabic_name), anchor=side)
         for entry in self.offset_entries.values():
             entry.configure(justify="center")
         self.refresh_offset_preview()
@@ -2005,13 +1981,6 @@ class PrayerDesk:
                 self.update_next()
             if hasattr(self, "main_scrollbar"):
                 self.main_scrollbar.place_forget()
-
-    def _field(self, parent, key: str, variable: StringVar):
-        label = Label(parent, text="", bg=self.colors["panel"], fg=self.colors["muted"], font=self._font(9), anchor="e")
-        label.pack(fill=X, padx=22, pady=(0 if key == "city_label" else 12, 4))
-        entry = Entry(parent, textvariable=variable, bg=self.colors["field"], fg=self.colors["text"], insertbackground=self.colors["text"], relief="flat", justify="right", font=self._font(10))
-        entry.pack(fill=X, padx=22, ipady=7)
-        setattr(self, key, label)
 
     def clock_label(self, code, lang):
         return format_clock(self.timings[code],lang) if code in self.timings else "—"
@@ -2978,20 +2947,6 @@ class PrayerDesk:
         self._slide_banner(overlay, adhkar.WIDTH, adhkar.HEIGHT, prefs["adhkar_seconds"] * 1000)
         if prefs["adhkar_sound"] and winsound and self.adhan_job is None:
             threading.Thread(target=reminder_audio.play, args=(winsound, "adhkar"), daemon=True).start()
-
-    @staticmethod
-    def _rounded_box(canvas: Canvas, x1: int, y1: int, x2: int, y2: int, radius: int, fill: str, outline: str = "", width: int = 1):
-        """Draw a rounded rectangle using Canvas primitives (no extra packages)."""
-        radius = min(radius, max(1, (x2 - x1) // 2), max(1, (y2 - y1) // 2))
-        canvas.create_rectangle(x1 + radius, y1, x2 - radius, y2, fill=fill, outline=outline, width=width)
-        canvas.create_rectangle(x1, y1 + radius, x2, y2 - radius, fill=fill, outline=outline, width=width)
-        for box, start in (
-            ((x1, y1, x1 + radius * 2, y1 + radius * 2), 90),
-            ((x2 - radius * 2, y1, x2, y1 + radius * 2), 0),
-            ((x1, y2 - radius * 2, x1 + radius * 2, y2), 180),
-            ((x2 - radius * 2, y2 - radius * 2, x2, y2), 270),
-        ):
-            canvas.create_arc(*box, start=start, extent=90, fill=fill, outline=outline, width=width)
 
     def _close_banner(self, *, finished=False):
         overlay = self.active_banner
