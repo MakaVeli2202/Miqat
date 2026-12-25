@@ -342,13 +342,13 @@ NAV_ICONS = {"home": "⌂", "offsets": "◷", "reminders": "◔", "desktop": "�
 
 THEMES = {
     "dark": {
-        "switch": "#117866", "switch_off": "#52677F",
-        "rail": "#152437", "page": "#0C1420", "card": "#182638", "row": "#1D3045",
-        "row_border": "#2D4860", "footer": "#0D1622",
-        "bg": "#0C1420", "panel": "#152437", "panel2": "#1A2C40",
-        "field": "#101D2D", "border": "#304A63", "text": "#F1F4F7",
-        "muted": "#AAB8C6", "accent": "#9AB7C9", "on_accent": "#102031",
-        "accent2": "#D8BA82", "selection": "#29455C", "highlight": "#263D54",
+        "switch": "#117866", "switch_off": "#696969",
+        "rail": "#141414", "page": "#0B0B0B", "card": "#1C1C1C", "row": "#242424",
+        "row_border": "#383838", "footer": "#101010",
+        "bg": "#0B0B0B", "panel": "#141414", "panel2": "#262626",
+        "field": "#101010", "border": "#484848", "text": "#F5F5F5",
+        "muted": "#BABABA", "accent": "#89DAC4", "on_accent": "#101010",
+        "accent2": "#D8BA82", "selection": "#34574E", "highlight": "#373737",
         "warning": "#D8BA82", "danger": "#D98F91",
     },
     "light": {
@@ -790,6 +790,9 @@ class PrayerDesk:
         self._build_ui()
         self.settings["method"] = self.method_key()
         self.committed = deepcopy(self.settings)
+        for parent in (self.enabled, self.reminder_enabled, self.adhan_enabled, self.prayer_sound,
+                       self.iq_enabled, self.iq_auto, self.dhikr_enabled, self.flags["counter"]):
+            parent.trace_add("write", self.sync_dependencies)
         self.apply_language()
         self.fetch_today()
         self.root.after(1000, self.tick)
@@ -1060,6 +1063,8 @@ class PrayerDesk:
                                        method=Image.Resampling.LANCZOS, centering=(.5, .15))
                 if self.theme.get() == "light":
                     sidebar = ImageOps.colorize(sidebar.convert("L"), "#ecf4f1", "#b7d6cd")
+                else:
+                    sidebar = ImageOps.colorize(sidebar.convert("L"), "#111111", "#333333")
                 self.sidebar_photo = ImageTk.PhotoImage(sidebar, master=self.root)
         self.sidebar_art = Label(self.header, bg=bg, image=self.sidebar_photo, bd=0)
         self.sidebar_art.place(x=0, y=0, relwidth=1, relheight=1)
@@ -1190,16 +1195,17 @@ class PrayerDesk:
                                font=self._ui_font(14), selectBorderWidth=0).items():
             self.root.option_add("*TCombobox*Listbox." + key, value)
         self.root.option_add("*TCombobox.font", self._ui_font(14, True))
-        edge = [("focus", c["accent2"]), ("active", c["accent2"]), ("!focus", border)]
+        edge = [("disabled", c["row_border"]), ("focus", c["accent2"]), ("active", c["accent2"]), ("!focus", border)]
         style.configure("Prayer.TCombobox", fieldbackground=field, background=field,
                         foreground=c["text"], arrowcolor=c["accent2"], insertcolor=c["text"],
                         bordercolor=border, lightcolor=border, darkcolor=border,
                         borderwidth=1, relief="flat", padding=(SPACE["md"], CONTROL_PAD_Y), arrowsize=16)
-        style.map("Prayer.TCombobox", fieldbackground=[("!disabled", field)],
-                  background=[("active", c["panel2"]), ("!disabled", field)],
+        style.map("Prayer.TCombobox", fieldbackground=[("disabled", c["row"]), ("!disabled", field)],
+                  arrowcolor=[("disabled", c["muted"])],
+                  background=[("disabled", c["row"]), ("active", c["panel2"]), ("!disabled", field)],
                   foreground=[("disabled", c["muted"]), ("!disabled", c["text"])],
-                  selectbackground=[("readonly", field), ("focus", c["selection"]), ("!focus", field)],
-                  selectforeground=[("readonly", c["text"]), ("focus", "white"), ("!focus", c["text"])],
+                  selectbackground=[("disabled", c["row"]), ("readonly", field), ("focus", c["selection"]), ("!focus", field)],
+                  selectforeground=[("disabled", c["muted"]), ("readonly", c["text"]), ("focus", "white"), ("!focus", c["text"])],
                   bordercolor=edge, lightcolor=edge, darkcolor=edge)
         style.configure("Horizontal.TScale", background=c["switch"], troughcolor=c["row_border"], sliderlength=22,
                         bordercolor=border, lightcolor=c["accent"], darkcolor=c["accent"])
@@ -1207,7 +1213,7 @@ class PrayerDesk:
         style.configure("Vertical.TScrollbar", background=c["border"], troughcolor=c["panel"],
                         bordercolor=c["panel"], arrowcolor=c["text"], lightcolor=c["border"], darkcolor=c["border"])
         style.map("Vertical.TScrollbar", background=[("active", c["accent"])], arrowcolor=[("active", c["on_accent"])])
-        style.map("Horizontal.TScale", background=[("active", c["accent2"])])
+        style.map("Horizontal.TScale", background=[("disabled", c["muted"]), ("active", c["accent2"])])
         self.open_cards = getattr(self, "open_cards", set())
         self.cards = {}
         right = self.card_slot
@@ -1596,19 +1602,57 @@ class PrayerDesk:
         if editing:
             self.reset_save_hint()
 
+    def sync_dependencies(self, *_):
+        """Reflect draft values without changing saved preferences or preview actions."""
+        def gate(active, *widgets):
+            for widget in widgets:
+                combo = isinstance(widget, ttk.Combobox)
+                normal = "readonly" if combo and widget is not self.interval_box else "normal"
+                widget.configure(state=normal if active else "disabled", takefocus=active)
+                if hasattr(widget, "track"):
+                    cursor = "hand2" if active else "arrow"
+                    widget.configure(cursor=cursor)
+                    widget.track.configure(cursor=cursor)
+                    widget.refresh_track()
+
+        alerts = self.enabled.get()
+        gate(alerts, self.reminder_enabled_box, self.adhan_enabled_box, self.iq_toggle)
+        lead = alerts and self.reminder_enabled.get()
+        self.lead_label.configure(fg=self.colors["text" if lead else "muted"])
+        gate(lead, self.lead_box)
+        gate(alerts and self.adhan_enabled.get(), self.notification_box)
+        gate(alerts, self.sound_toggle, self.per_prayer_button)
+        audio = alerts and self.prayer_sound.get()
+        gate(audio and not desktop.packaged(), self.sound_box)
+        gate(audio, self.volume_slider, self.seconds_box)
+        self.volume_label.configure(fg=self.colors["accent2" if audio else "muted"])
+        self.at_label.configure(fg=self.colors["text" if audio else "muted"])
+        self.seconds_label.configure(fg=self.colors["text" if audio else "muted"])
+        self.notification_label.configure(fg=self.colors["text" if alerts and self.adhan_enabled.get() else "muted"])
+        iq = alerts and self.iq_enabled.get()
+        gate(iq, self.auto_toggle)
+        for code, (_, _, box) in self.iq_fields.items():
+            gate(iq and not (self.iq_auto.get() and code in IQ_AUTO), box)
+        gate(self.dhikr_enabled.get(), self.interval_box, self.duration_box, self.dhikr_sound_box)
+        gate(self.flags["counter"].get(), self.flag_boxes["remaining"], self.flag_boxes["hide_full"])
+
     def _preview_counter(self):
         lang = self.language.get()
         colors = taskbar.palette(self.theme.get())
-        sample = self.next_prayer()
+        now = self.now_for_location()
+        sample = self.next_prayer(now) if self.timings else None
         if sample:
             code, name, target = sample
-            minutes = max(1, math.ceil((target.timestamp()-self.now_for_location().timestamp())/60))
+            seconds = math.ceil(target.timestamp()-now.timestamp())
             clock = self.target_clock(target)
         else:
-            code, name, minutes, clock = "Fajr", TEXT[lang]["next"], 0, "—"
-        subtitle = taskbar.caption(name, minutes, lang, self.flags["remaining"].get() and sample is not None)
+            code, name, seconds, clock = "Fajr", TEXT[lang]["no_data"], 0, "—"
+        subtitle = taskbar.caption(name, seconds, lang, self.flags["remaining"].get() and sample is not None)
+        detail = taskbar.card_detail(subtitle, lang, sample and target.date() != now.date())
+        width = taskbar.measured_width(self.root, 1, name, clock, detail)
+        self.counter_preview.configure(width=width)
         taskbar.draw_panel(self.counter_preview, 1, lang, colors, name, clock,
-                           subtitle.partition("  |  ")[2], code)
+                           detail, code, card_width=width)
         self.counter_hint.configure(text=pref.preview_label(lang))
 
     def persist_fields(self, **changes):
@@ -1824,7 +1868,7 @@ class PrayerDesk:
             label.configure(text=tr(self.language.get(), code, name, "Vendredi" if code == "Friday" else code, "Freitag" if code == "Friday" else code),anchor=side)
             box.configure(values=[tr(self.language.get(), "Off", "متوقف", "Désactivé", "Aus")]+[minute_text(n,self.language.get()) for n in IQ_VALUES[1:]],justify="right" if ar else "left")
             box.current(IQ_VALUES.index(self.iq_delay(code)))
-            box.configure(state="disabled" if self.iq_auto.get() and code in IQ_AUTO else "readonly")
+        self.sync_dependencies()
 
     def save_iqama(self,event=None):
         self.settings["iq_enabled"]=self.iq_enabled.get()
@@ -1955,6 +1999,10 @@ class PrayerDesk:
             current = self.settings["prayer_reminders"][code]
             minutes.set("" if current is None else str(current))
             minutes.grid(row=row, column=minutes_col, padx=4)
+            if not self.reminder_enabled.get():
+                minutes.configure(state="disabled", takefocus=False)
+            if not self.prayer_sound.get():
+                mode.configure(state="disabled", takefocus=False)
             controls[code] = mode, minutes
         file_path = StringVar(window, value=self.settings["full_adhan_file"])
         native = BooleanVar(window, value=self.settings["windows_toasts"])
@@ -1968,9 +2016,10 @@ class PrayerDesk:
                   "اتركه فارغًا لاستخدام الافتراضي. ٠ للإيقاف.",
                   "Vide : rappel par défaut. 0 : désactivé.",
                   "Leer: Standard. 0: aus.")).grid(row=6, column=0, columnspan=3, sticky=side, pady=6)
-        ttk.Button(content, style="PrayerAlerts.TButton", text=tr(lang, "Choose full Athan WAV", "اختر ملف الأذان",
+        audio_state = "normal" if self.prayer_sound.get() else "disabled"
+        ttk.Button(content, state=audio_state, style="PrayerAlerts.TButton", text=tr(lang, "Choose full Athan WAV", "اختر ملف الأذان",
                    "Choisir le WAV de l’adhan", "Adhan-WAV wählen"), command=choose_file).grid(row=7, column=name_col)
-        ttk.Entry(content, textvariable=file_path, justify="right" if rtl else "left").grid(row=7, column=0 if rtl else 1, columnspan=2, sticky="ew")
+        ttk.Entry(content, state=audio_state, textvariable=file_path, justify="right" if rtl else "left").grid(row=7, column=0 if rtl else 1, columnspan=2, sticky="ew")
         ttk.Checkbutton(content, style="PrayerAlerts.TCheckbutton", text=tr(lang, "Windows notifications", "إشعارات ويندوز",
                         "Notifications Windows", "Windows-Benachrichtigungen"),
                         variable=native).grid(row=8, column=0, columnspan=3, sticky=side, pady=6)
@@ -2054,8 +2103,8 @@ class PrayerDesk:
 
     def save_adhkar(self, _event=None):
         minutes = self._interval_value()
-        if not minutes and self.dhikr_enabled.get() and not self.settings["adhkar_enabled"]:
-            self.dhikr_enabled.set(False)
+        if not minutes and not self.dhikr_enabled.get():
+            self.dhikr_interval.set(str(self.settings["adhkar_minutes"]))
         values = dict(adhkar_minutes=minutes or self.settings["adhkar_minutes"],
                       adhkar_enabled=bool(self.dhikr_enabled.get()),
                       adhkar_seconds=5 + self.duration_box.current(),
@@ -2465,6 +2514,7 @@ class PrayerDesk:
         if not hasattr(self, "desktop"):
             self.footer_update_button.configure(text=tr(lang, "Check for updates", "التحقق من التحديثات",
                 "Rechercher des mises à jour", "Nach Updates suchen"), state="disabled")
+        self.sync_dependencies()
         self._render_navigation()
         self.root.after_idle(self._layout_settings)
 
@@ -2524,6 +2574,8 @@ class PrayerDesk:
         if self.theme.get() == "light":
             art = ImageOps.invert(ImageOps.autocontrast(art.convert("L")))
             art = ImageOps.colorize(art, "#326962", "#f3faf6", mid="#a2cdc1")
+        else:
+            art = ImageOps.colorize(art.convert("L"), "#0B0B0B", "#F8E7C6", mid="#555452")
         art.paste(self.colors["page"], (0, 0, *size), shade)
         self._settings_visual_photo = ImageTk.PhotoImage(art, master=self.root)
         self.artwork.configure(image=self._settings_visual_photo)
@@ -2951,14 +3003,14 @@ class PrayerDesk:
         if recent:
             _, code, name, target, day = max(recent)
             return (code, self.display_prayer_name(code, name, day=day), target), target
-        return self.next_prayer(), None
+        return self.next_prayer(now), None
 
     def counter_rows(self):
         return [(k,self.display_prayer_name(k,n),format_clock(self.timings[k],self.language.get()))
                 for k,n in PRAYERS if k in self.timings]
 
-    def next_prayer(self):
-        now = self.now_for_location()
+    def next_prayer(self, now=None):
+        now = now or self.now_for_location()
         upcoming = ((target.timestamp(), code, name, target, day)
                     for day, code, name, target in self.prayer_events(now, forecast=True)
                     if target.timestamp() > now.timestamp())
@@ -2968,13 +3020,16 @@ class PrayerDesk:
             return code, self.display_prayer_name(code, name, day=day), target
 
     def update_next(self):
-        item, iq_start = self.home_event(self.now_for_location())
+        now = self.now_for_location()
+        item, iq_start = self.home_event(now)
         if not item:
+            self.next_name.set("-")
+            self.next_time.set("-")
+            self.next_countdown.set(TEXT[self.language.get()]["no_data"])
             self.draw_main_canvas()
             return
         code, ar_name, target = item
         lang = self.language.get()
-        now = self.now_for_location()
         if iq_start is not None:
             self.next_name.set(ar_name)
             self.next_time.set(format_clock(target.strftime("%H:%M"), lang))
@@ -2983,7 +3038,7 @@ class PrayerDesk:
         else:
             self.next_name.set(ar_name)
             self.next_time.set(format_clock(target.strftime("%H:%M"), lang))
-            self.next_countdown.set(self.format_remaining(int(target.timestamp()-now.timestamp()), lang))
+            self.next_countdown.set(self.format_remaining(math.ceil(target.timestamp()-now.timestamp()), lang))
         if hasattr(self, "main_canvas"):
             self.draw_main_canvas()
 
@@ -2995,32 +3050,7 @@ class PrayerDesk:
 
     @staticmethod
     def format_remaining(total_seconds: int, lang: str) -> str:
-        """Show the remaining time as hours and minutes, without seconds."""
-        total_seconds = max(0, total_seconds)
-        hours, remainder = divmod(total_seconds, 3600)
-        minutes = remainder // 60
-        if lang == "ar":
-            parts = []
-            if hours:
-                if hours == 1:
-                    hour_text = "ساعة"
-                elif hours == 2:
-                    hour_text = "ساعتان"
-                elif hours <= 10:
-                    hour_text = f"{hours} ساعات"
-                else:
-                    hour_text = f"{hours} ساعة"
-                parts.append(hour_text)
-            if minutes or not parts:
-                parts.append(minute_text(minutes, lang))
-            return f"{TEXT[lang]['remaining']}: " + " و ".join(parts)
-        parts = []
-        if hours:
-            unit = tr(lang, "hour", "", "heure", "Stunde")
-            parts.append(f"{hours} {unit}" + ("" if hours == 1 else "n" if lang == "de" else "s"))
-        if minutes or not parts:
-            parts.append(minute_text(minutes, lang))
-        return f"{TEXT[lang]['remaining']}: " + tr(lang, " and ", " و ", " et ", " und ").join(parts)
+        return f"{TEXT[lang]['remaining']}: {taskbar.duration(total_seconds)}"
 
     def check_prayers(self, now):
         prefs = self.committed
@@ -3071,6 +3101,8 @@ class PrayerDesk:
             self.fetch_today()
         if self.root.state() not in ("withdrawn","iconic") and self.current_page=="main":
             self.update_next()
+        if self.counter_preview.winfo_ismapped():
+            self._preview_counter()
         if hasattr(self,"desktop") and self.committed["counter"]:
             self.desktop.counter.tick()
         now = self.now_for_location()

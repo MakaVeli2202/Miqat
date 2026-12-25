@@ -72,7 +72,8 @@ def banner_surface(rtl, theme):
     from PIL import ImageOps
     base = _backdrop(rtl)
     if theme != "light":
-        return base
+        neutral = base.convert("LA").convert("RGBA")
+        return Image.blend(neutral, base, 0.12)
     background = ImageOps.colorize(base.convert("L"), "#f2faf7", "#559489")
     background.putalpha(base.getchannel("A"))
     return background

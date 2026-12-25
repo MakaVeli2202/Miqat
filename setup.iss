@@ -1,8 +1,8 @@
 ﻿[Setup]
 AppId=Miqat.Local
 AppName=Miqat
-AppVersion=1.5.8
-VersionInfoVersion=1.5.8.0
+AppVersion=1.5.9
+VersionInfoVersion=1.5.9.0
 SetupIconFile=Salati.ico
 DefaultDirName={localappdata}\Programs\Miqat
 PrivilegesRequired=lowest

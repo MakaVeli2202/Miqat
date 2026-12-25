@@ -104,7 +104,11 @@ def switch_images(root, colors):
             draw.rounded_rectangle((0, 0, 143, 71), radius=36, fill=track)
             center = 108 if active != rtl else 36
             draw.ellipse((center-25, 10, center+25, 60), fill="white")
-            images[rtl, active] = ImageTk.PhotoImage(im.resize((40, 20), Image.Resampling.LANCZOS), master=root)
+            track_image = im.resize((40, 20), Image.Resampling.LANCZOS)
+            images[rtl, active, False] = ImageTk.PhotoImage(track_image, master=root)
+            faded = Image.blend(track_image, Image.new("RGBA", track_image.size, colors["row"]), .5)
+            faded.putalpha(track_image.getchannel("A"))
+            images[rtl, active, True] = ImageTk.PhotoImage(faded, master=root)
     return images
 
 
@@ -123,7 +127,7 @@ def switch(parent, colors, face, variable, command=None):
     box.selection = variable
     def refresh(*_):
         if hasattr(box, "tracks"):
-            box.track.configure(image=box.tracks[box.rtl, variable.get()])
+            box.track.configure(image=box.tracks[box.rtl, variable.get(), box["state"] == "disabled"])
     token = variable.trace_add("write", refresh)
     box.bind("<Destroy>", lambda _: variable.trace_remove("write", token))
     box.refresh_track = refresh
@@ -188,7 +192,7 @@ def rounded_action(parent, colors, face, command):
 def action(parent, colors, face, command, *, primary=False):
     return tk.Button(parent, command=command, relief="flat", bd=0, cursor="hand2",
                      bg=colors["selection"] if primary else colors["row"],
-                     fg="white" if primary else colors["text"], activebackground=colors["accent"],
+                     disabledforeground=colors["muted"], fg="white" if primary else colors["text"], activebackground=colors["accent"],
                      activeforeground=colors["on_accent"], font=face(14, True), takefocus=True,
                      highlightbackground=parent["bg"], highlightcolor=colors["accent2"],
                      highlightthickness=1, pady=5, padx=8)

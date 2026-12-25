@@ -207,7 +207,8 @@ class UpdateWindowTest(WindowTest):
         self.assertTrue(d.ready)
         a.test_now_button.invoke()
         self.assertIsNotNone(a.active_banner)
-        with patch.object(win32,"TrackPopupMenuEx",return_value=4):
+        with (patch.object(win32,"SetForegroundWindow"), patch.object(win32,"GetCursorPos"),
+              patch.object(win32,"TrackPopupMenuEx",return_value=4)):
             d.icon._on_notify(0,win32.WM_RBUTTONUP)
         self.assertTrue(d.exit_requested.is_set())
         with patch.object(self.root,"destroy") as destroy, patch.object(a.audio_folder,"cleanup",side_effect=PermissionError):

@@ -40,7 +40,7 @@ class Integration(WindowTest):
         a.language.set("en")
         a.timings["Fajr"]="05:11"
         self.c.tick()
-        self.assertEqual(self.c.text,"Fajr  |  5h 11m left")
+        self.assertEqual(self.c.text,"Fajr  |  05:11:00 left")
 
     def test_monitors(self):
         a=self.app

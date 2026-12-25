@@ -48,6 +48,7 @@ class ReminderTest(WindowTest):
                 self.assertGreaterEqual(min(x,y), 0)
                 self.assertLessEqual(x + widget.winfo_width(), canvas.winfo_width())
                 self.assertLessEqual(y + widget.winfo_height(), canvas.winfo_height())
+        app.dhikr_toggle.invoke()
         for i, minutes in enumerate((*range(2, 21), 30, 60)):
             self.choose(app.interval_box, i)
             self.assertEqual(app.settings["adhkar_minutes"], minutes)
@@ -56,7 +57,6 @@ class ReminderTest(WindowTest):
         app.dhikr_interval.set("١٧")
         app.save_adhkar()
         app.dhikr_sound_box.invoke()
-        app.dhikr_toggle.invoke()
         for invalid in ("0", "", "1.5", "1441"):
             app.dhikr_interval.set(invalid)
             app.save_adhkar()

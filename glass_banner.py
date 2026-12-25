@@ -71,7 +71,8 @@ def _glass(is_now):
 def banner_surface(is_now, theme):
     base = _glass(is_now)
     if theme != "light":
-        return base.copy()
+        neutral = base.convert("LA").convert("RGBA")
+        return Image.blend(neutral, base, 0.12)
     panel = ImageOps.colorize(base.convert("L"), "#ecf6f2", "#81ada8")
     panel.putalpha(base.getchannel("A"))
     return panel

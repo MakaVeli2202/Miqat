@@ -97,13 +97,18 @@ def anchor(info, width, height):
     return tray_slot(info, width, height)
 
 
-def card_size(info, scale):
+def card_size(info, scale, root=None, card=None):
     """Preserve the old tray-side anchor if the observed gap is sufficient."""
     width = round(CARD_WIDTH * scale)
     bar = info[3]
     height = min(round(CARD_HEIGHT * scale), bar[3] - bar[1] - 4)
-    if height >= round(36 * scale) and tray_slot(info, width, height):
+    if card:
+        height = min(height, round(46 * scale))
+        width = measured_width(root, scale, *card[1:4], compact=True)
+    if height >= round(38 * scale) and tray_slot(info, width, height):
         return width, height
+    if card:
+        width = measured_width(root, scale, *card[1:4])
     return width, round(CARD_HEIGHT * scale)
 
 
@@ -145,19 +150,44 @@ def palette(theme="dark"):
     """The card and popup follow the selected Miqat theme on every monitor."""
     if theme == "light":
         return "#f4f6fa", "#172231", "#097467"
-    return "#102237", "#f5f7fa", "#82e6cc"
+    return "#191919", "#f5f7fa", "#82e6cc"
 
 
-def caption(name, minutes, lang, remaining):
+def duration(seconds):
+    hours, rest = divmod(max(0, seconds), 3600)
+    return f"{hours:02}:{rest//60:02}:{rest%60:02}"
+
+
+def caption(name, seconds, lang, remaining):
     if not remaining:
         return name
-    h, m = divmod(minutes, 60)
-    short = f"{h}h {m:02d}m" if h else f"{m} min"
-    arabic = f"{h}:{m:02d}" if h else f"{m} د"
-    french = f"{h} h {m:02d} min" if h else f"{m} min"
-    german = f"{h} Std. {m:02d} Min." if h else f"{m} Min."
-    label = tr(lang, f"{short} left", f"باقي {arabic}", f"Dans {french}", f"Noch {german}")
+    span = duration(seconds)
+    label = tr(lang, f"{span} left", f"متبقي {span}", f"Dans {span}", f"Noch {span}")
     return f"{name}  |  {label}"
+
+
+def card_detail(label, lang, tomorrow):
+    subtitle = label.partition("  |  ")[2]
+    if tomorrow:
+        day = tr(lang, "Tomorrow", "غدًا", "Demain", "Morgen")
+        subtitle = day + (" · " + subtitle if subtitle else "")
+    return subtitle
+
+
+def measure(root, scale, value, size, weight="bold"):
+    face = font.Font(root=root, family="Segoe UI", size=-round(size*scale), weight=weight)
+    # Reserve tabular slots even on machines using proportional fallback digits.
+    sample = "".join("8" if ch.isdecimal() else ch for ch in value)
+    return math.ceil(face.measure(sample)/scale) + 4
+
+
+def measured_width(root, scale, name, clock, subtitle, compact=False):
+    title = measure(root, scale, name, 16 if compact else 19)
+    time = measure(root, scale, clock, 19 if compact else 21)
+    detail = measure(root, scale, subtitle, 13 if compact else 15, "normal")
+    width = (45 + max(title, detail) + 10 + time + 12 if compact else
+             68 + max(title + 10 + time, detail) + 16)
+    return round(scale * min(300, max(160, width)))
 
 
 def panel_scale(info, fallback):
@@ -169,18 +199,18 @@ def panel_scale(info, fallback):
 
 
 def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
-               rows=None, selected=False, tomorrow=False, dock_height=None):
+               rows=None, selected=False, tomorrow=False, dock_height=None, card_width=CARD_WIDTH):
     """Mirror positions, keeping each clock and translated label in its own box."""
     cv.delete("all")
     bg, fg, accent = colors
     light = bg == "#f4f6fa"
-    tint = "#d7eee9" if light else "#194340"
-    muted = "#465866" if light else "#becdd9"
+    tint = "#d7eee9" if light else "#303532"
+    muted = "#465866" if light else "#c5c5c5"
     gold = "#805516" if light else "#edcb8d"
     face = "Segoe UI"
     rtl = lang == "ar"
     expanded = rows is not None
-    width = 360 if expanded else CARD_WIDTH
+    width = 360 if expanded else card_width
     surface = tint if selected else bg
     cv.configure(bg=surface)
 
@@ -193,7 +223,8 @@ def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
     def text(pos, y, value, size, limit, color, tag, end=False, bold=True):
         weight = "bold" if bold else "normal"
         f = font.Font(root=cv, family=face, size=-px(size), weight=weight)
-        while f.measure(value) > px(limit)-3 and size > 9:
+        max_height = 18 if dock_height and dock_height < CARD_HEIGHT and tag in ("name", "countdown") else 40
+        while (f.measure(value) > px(limit)-3 or f.metrics("linespace") > px(max_height)) and size > 9:
             size -= 1
             f.configure(size=-px(size))
         cv.create_text(x(pos), px(y), text=value, anchor="e" if rtl != end else "w",
@@ -217,12 +248,13 @@ def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
 
     if not expanded and dock_height and dock_height < CARD_HEIGHT:
         cy = dock_height / 2
+        space = measure(cv, scale, clock, 19)
         cv.create_oval(x(7), px(cy-15), x(37), px(cy+15), fill=bg if selected else tint, outline="")
         glyph(22, cy, code, gold, bg if selected else tint)
-        text(45, cy-8 if subtitle else cy, name, 16, width-159, fg, "name")
-        text(width-12, cy, clock, 19, 96, accent, "time", True)
+        text(45, cy-9 if subtitle else cy, name, 16, width-67-space, fg, "name")
+        text(width-12, cy, clock, 19, space, accent, "time", True)
         if subtitle:
-            text(45, cy+8, subtitle, 13, width-159, muted, "countdown", bold=False)
+            text(45, cy+9, subtitle, 13, width-67-space, muted, "countdown", bold=False)
         return
     cy = 42 if expanded else CARD_HEIGHT // 2
     fill = bg if selected else tint
@@ -232,12 +264,12 @@ def draw_panel(cv, scale, lang, colors, name, clock, subtitle, code,
     cv.create_arc(x(12), px(cy-22), x(56), px(cy+22), start=40, extent=100,
                   style=tk.ARC, outline=gold, width=px(2))
     glyph(34, cy, code, gold, fill)
-    label_y = cy-11 if subtitle else cy
-    clock_space = 76 if lang in ("fr", "de") else 99
+    label_y = cy-13 if subtitle else cy
+    clock_space = measure(cv, scale, clock, 21)
     text(68, label_y, name, 21 if expanded else 19, width-94-clock_space, fg, "name")
     text(width-16, label_y, clock, 21, clock_space, accent, "time", True)
     if subtitle:
-        text(68, cy+13, subtitle, 15, width-82, muted, "countdown", bold=False)
+        text(68, cy+15, subtitle, 15, width-82, muted, "countdown", bold=False)
     if not expanded:
         return
     cv.create_line(px(20), px(79), px(340), px(79), fill=tint, width=px(2))
@@ -272,6 +304,7 @@ class Counter:
         for win in self.windows.values():
             win.destroy()
         self.windows.clear()
+        self.text = ""
         self.key=None
 
     def refresh(self):
@@ -288,24 +321,20 @@ class Counter:
         a=self.app
         prefs=a.committed
         if not prefs["counter"] or not a.timings:
-            if self.windows:
-                self.stop()
+            self.stop()
             return
         now=a.now_for_location()
         lang = a.language.get()
-        item = a.next_prayer()
+        item = a.next_prayer(now)
         if not item:
             self.stop()
             return
         code, name, target = item
-        mins = max(1, math.ceil((target.timestamp()-now.timestamp())/60))
+        seconds = max(0, math.ceil(target.timestamp()-now.timestamp()))
         self.next_code = code
-        self.text = caption(name, mins, lang, prefs["remaining"])
+        self.text = caption(name, seconds, lang, prefs["remaining"])
         self.tomorrow = target.date() != now.date()
-        subtitle = self.text.partition("  |  ")[2]
-        if self.tomorrow:
-            day = tr(lang, "Tomorrow", "غدًا", "Demain", "Morgen")
-            subtitle = day + (" · " + subtitle if subtitle else "")
+        subtitle = card_detail(self.text, lang, self.tomorrow)
         self.card = (lang, name, a.target_clock(target), subtitle, code)
         self.key = (self.card, tuple(a.counter_rows()), self.tomorrow)
         front=foreground() if prefs["hide_full"] else None
@@ -318,7 +347,7 @@ class Counter:
             if work[2]-work[0] < 200 or work[3]-work[1] < 200:
                 continue
             scale = panel_scale(info, a.root.winfo_fpixels("1i"))
-            size = card_size(info, scale)
+            size = card_size(info, scale, a.root, self.card)
             xy = anchor(info, *size)
             if xy is None:
                 continue
@@ -367,7 +396,8 @@ class Counter:
         lang, name, clock, subtitle, code = self.card
         selected = self.popup is not None and self.open_bar == h
         draw_panel(win.label, scale, lang, colors, name, clock, subtitle, code,
-                   selected=selected or hover, dock_height=win.size[1]/scale)
+                   selected=selected or hover, dock_height=win.size[1]/scale,
+                   card_width=win.size[0]/scale)
 
     def paint_popup(self, h):
         win = self.windows[h]
@@ -387,7 +417,7 @@ class Counter:
         win.update_idletasks()
         if win.state()=="withdrawn":
             user.SetWindowPos(user.GetParent(win.winfo_id()), -1, x, y, width, height, 0x10)
-            if hasattr(win,"label"):
+            if hasattr(win,"label") or hasattr(win,"canvas"):
                 handle=w.HWND(user.GetParent(win.winfo_id()))
                 style=user.GetWindowLongW(handle,-20)
                 user.SetWindowLongW(handle,-20,style | 0x08000000)
@@ -418,5 +448,19 @@ class Counter:
         p.canvas.pack(fill="both", expand=True)
         p.bind("<Escape>",lambda e:self.dismiss())
         self.paint_popup(h)
-        p.focus_force()
-        p.bind("<FocusOut>",lambda e:self.dismiss() if self.popup is p else None)
+        # Do not activate the flyout over a game or take focus from other apps.
+        def outside_click():
+            if self.popup is not p:
+                return
+            point = w.POINT()
+            if user.GetCursorPos(c.byref(point)) and any(
+                    user.GetAsyncKeyState(key) & 0x8000 for key in (1, 2)):
+                for surface in (win, p):
+                    l, t, r, b = bounds(user.GetParent(surface.winfo_id()))
+                    if l <= point.x < r and t <= point.y < b:
+                        break
+                else:
+                    self.dismiss()
+                    return
+            p.after(50, outside_click)
+        p.after(50, outside_click)

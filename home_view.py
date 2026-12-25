@@ -160,6 +160,8 @@ def paint(app,prayers,strings):
             shade = Image.linear_gradient("L").resize(size).point(lambda v: 84 + abs(v - 135) * .75)
             if light:
                 shade = shade.point(lambda v: v * .45)
+            else:
+                scene = ImageOps.colorize(scene.convert("L"), "#111111", "#B6AE9F")
             photo = Image.composite(scene, photo, shade)
         mask = Image.new("L", size)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, photo_width-1, hero-1), 18, fill=255)
@@ -182,6 +184,8 @@ def paint(app,prayers,strings):
                                               method=Image.Resampling.LANCZOS, centering=(.5, .45))
                 # Preserve the scene while keeping text and the prayer icon
                 # readable over the image.
+                if not light:
+                    card_image = ImageOps.colorize(card_image.convert("L"), "#111111", "#AAA59C")
                 card_image = Image.blend(card_image, Image.new("RGB", card_image.size, fill),
                                          .42 if on else .70)
                 card_mask = Image.new("L", card_image.size, 0)
