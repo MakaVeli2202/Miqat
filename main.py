@@ -13,6 +13,7 @@ import tempfile
 import threading
 import urllib.parse
 import urllib.request
+import wave
 from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import BOTH, LEFT, RIGHT, X, Y, BooleanVar, StringVar, Tk, Toplevel, Canvas, Frame, Label, Button, Entry, Listbox, Checkbutton, messagebox
@@ -20,6 +21,7 @@ from tkinter import TclError, filedialog, ttk
 from zoneinfo import ZoneInfo
 import adhkar
 import home_view
+import scenes
 import preferences_ui as pref
 from preferences_ui import RoundedPanel
 from ui_text import tr
@@ -342,13 +344,13 @@ NAV_ICONS = {"home": "⌂", "offsets": "◷", "reminders": "◔", "desktop": "�
 
 THEMES = {
     "dark": {
-        "switch": "#117866", "switch_off": "#696969",
+        "switch": "#96703D", "switch_off": "#696969",
         "rail": "#141414", "page": "#0B0B0B", "card": "#1C1C1C", "row": "#242424",
-        "row_border": "#383838", "footer": "#101010",
+        "row_border": "#414141", "footer": "#101010",
         "bg": "#0B0B0B", "panel": "#141414", "panel2": "#262626",
         "field": "#101010", "border": "#484848", "text": "#F5F5F5",
-        "muted": "#BABABA", "accent": "#89DAC4", "on_accent": "#101010",
-        "accent2": "#D8BA82", "selection": "#34574E", "highlight": "#373737",
+        "muted": "#BABABA", "accent": "#E4C493", "on_accent": "#101010",
+        "accent2": "#D8BA82", "selection": "#584834", "highlight": "#373737",
         "warning": "#D8BA82", "danger": "#D98F91",
     },
     "light": {
@@ -1601,6 +1603,8 @@ class PrayerDesk:
             self._preview_counter()
         if editing:
             self.reset_save_hint()
+            if self.artwork.winfo_ismapped():
+                self._paint_artwork(self.artwork)
 
     def sync_dependencies(self, *_):
         """Reflect draft values without changing saved preferences or preview actions."""
@@ -1894,6 +1898,22 @@ class PrayerDesk:
             iq,code,name=now+timedelta(minutes=5),"Fajr","الفجر"
         self.show_alert(False,name,code,iqama=iq,preview_minutes=5)
 
+    def _dispatch_prayer_alert(self, key, *args, **kwargs):
+        if key in self.last_alerts or self.banner_kind == "prayer":
+            return
+        accepted = self.show_alert(*args, **kwargs)
+        if accepted is False:
+            return
+        self.last_alerts.add(key)
+        if getattr(self, "alert_location", None):
+            try:
+                prayer_calendar.write_alerts(APP_DIR / "alerts.json", self.alert_location, self.last_alerts)
+            except OSError:
+                self._delivery(key[1], "history", "Could not save deduplication history")
+
+    def _delivery(self, prayer, channel, result):
+        prayer_calendar.record_delivery(APP_DIR / "delivery.json", prayer, channel, result)
+
     def check_iqama(self,now):
         if not self.committed["enabled"] or not self.committed["iq_enabled"]:
             return
@@ -1905,9 +1925,10 @@ class PrayerDesk:
             iq = datetime.fromtimestamp(adhan.timestamp() + delay * 60, now.tzinfo)
             elapsed = now.timestamp() - (iq.timestamp() - 300)
             key = (day, code, "iqama")
-            if 0 <= elapsed < 30 and key not in self.last_alerts:
-                self.last_alerts.add(key)
-                self.show_alert(delay == 5 and self.committed["adhan_enabled"], name, code, iqama=iq)
+            combined = delay == 5 and self.committed["adhan_enabled"]
+            if 0 <= elapsed < (600 if combined else 300):
+                self._dispatch_prayer_alert(key, combined, name, code, iqama=iq,
+                                            prayer_target=adhan, late=combined and elapsed >= 30)
 
     def _build_adhkar_card(self, parent):
         c = self.colors
@@ -2557,26 +2578,22 @@ class PrayerDesk:
         self._layout_settings()
 
     def _paint_artwork(self, event):
-        size = event.width, event.height
-        if self._settings_visual_photo and size == (self._settings_visual_photo.width(), self._settings_visual_photo.height()):
-            return
+        size = (self.artwork.winfo_width(), self.artwork.winfo_height()) if event is self.artwork else (event.width, event.height)
         if min(size) < 2:
             return
-        if not hasattr(self, "_art_source"):
-            asset = Path(__file__).with_name("Miqat-preferences-bg-v2.png")
-            if not asset.exists():
-                asset = Path(__file__).with_name("Miqat-preferences-bg.png")
-            with Image.open(asset) as source:
-                self._art_source = source.convert("RGB")
-        # The mosque and crescent are on the far right of the landscape asset.
-        art = ImageOps.fit(self._art_source, size, method=Image.Resampling.LANCZOS, centering=(1, .5))
-        shade = Image.linear_gradient("L").rotate(90).resize(size).point(lambda v: 170 - v * .6)
-        if self.theme.get() == "light":
-            art = ImageOps.invert(ImageOps.autocontrast(art.convert("L")))
-            art = ImageOps.colorize(art, "#326962", "#f3faf6", mid="#a2cdc1")
-        else:
-            art = ImageOps.colorize(art.convert("L"), "#0B0B0B", "#F8E7C6", mid="#555452")
-        art.paste(self.colors["page"], (0, 0, *size), shade)
+        key = size, self.section, self.theme.get(), self.language.get() == "ar"
+        if getattr(self, "_art_key", None) == key and self._settings_visual_photo:
+            return
+        self._art_key = key
+        code = {"prayers": "Maghrib", "iqama": "Asr", "adhkar": "Fajr",
+                "location": "Dhuhr", "offsets": "Asr", "appearance": "Fajr",
+                "background": "Maghrib"}.get(self.section, "Isha")
+        art = ImageOps.fit(scenes.landscape(code), size, Image.Resampling.LANCZOS, centering=(.91, .5))
+        fade = Image.linear_gradient("L").rotate(90).resize(size).point(
+            lambda v: 255 - (160 if key[2] == "dark" else 135) * (v/255)**.65)
+        art.paste(self.colors["page"], (0, 0, *size), fade)
+        if key[3]:
+            art = ImageOps.mirror(art)
         self._settings_visual_photo = ImageTk.PhotoImage(art, master=self.root)
         self.artwork.configure(image=self._settings_visual_photo)
 
@@ -3056,33 +3073,39 @@ class PrayerDesk:
         prefs = self.committed
         if not prefs["enabled"]:
             return
-        for day, code, name, target in self.prayer_events(now):
+        for day, code, name, target in sorted(self.prayer_events(now), key=lambda event: abs(event[3].timestamp() - now.timestamp())):
             friday = day.weekday() == 4 and code == "Dhuhr"
             kind = "Friday" if friday else code
             combined = prefs["iq_enabled"] and self.active_delay(kind) == 5
             minutes = prefs.get("prayer_reminders", {}).get(code)
             lead = (FRIDAY_FIRST_ADHAN_MINUTES if friday else prefs["lead_minutes"]) if minutes is None else minutes
-            for actual, enabled, advance in ((False, prefs["reminder_enabled"] and lead > 0, lead),
-                                              (True, prefs["adhan_enabled"] and not combined, 0)):
-                elapsed = now.timestamp() - (target.timestamp() - advance * 60)
-                key = (day, code, "now" if actual else "soon")
-                if not enabled or not 0 <= elapsed < 30 or key in self.last_alerts:
+            for actual, enabled, advance in ((True, prefs["adhan_enabled"] and not combined, 0),
+                                              (False, prefs["reminder_enabled"] and lead > 0, lead)):
+                remaining = target.timestamp() - now.timestamp()
+                due = -600 < remaining <= 0 if actual else 0 < remaining <= advance * 60
+                if not enabled or not due:
                     continue
-                self.last_alerts.add(key)
-                if getattr(self, "alert_location", None):
-                    try:
-                        prayer_calendar.write_alerts(APP_DIR / "alerts.json", self.alert_location, self.last_alerts)
-                    except OSError:
-                        pass
-                options = {}
-                if friday:
+                key = (day, code, "now" if actual else "soon")
+                options = {"prayer_target": target, "late": actual and remaining <= -30}
+                if friday and (actual or lead == FRIDAY_FIRST_ADHAN_MINUTES):
                     options["friday_stage"] = "الأذان الثاني" if actual else "الأذان الأول"
-                if target.date() != now.date() or day != now.date():
-                    options["prayer_target"] = target
-                options["preview_minutes"] = lead or None
-                self.show_alert(actual, self.display_prayer_name(code, name, day=day), code, **options)
+                if not actual:
+                    options["preview_minutes"] = max(1, math.ceil(remaining / 60))
+                if key not in self.last_alerts:
+                    self._dispatch_prayer_alert(key, actual,
+                        self.display_prayer_name(code, name, day=day), code, **options)
+                    return
 
     def tick(self):
+        try:
+            self._tick()
+        except (OSError, RuntimeError, ValueError, TclError) as exc:
+            self._delivery("-", "timer", type(exc).__name__)
+        finally:
+            if not self.closing:
+                self.root.after(1000, self.tick)
+
+    def _tick(self):
         today = self.now_for_location().date()
         if not self.loading and (today != self.fetch_date or
                                  (self.retry_at is not None and time.monotonic() >= self.retry_at)):
@@ -3099,12 +3122,6 @@ class PrayerDesk:
                     self.tomorrow=None
                     self.draw_schedule()
             self.fetch_today()
-        if self.root.state() not in ("withdrawn","iconic") and self.current_page=="main":
-            self.update_next()
-        if self.counter_preview.winfo_ismapped():
-            self._preview_counter()
-        if hasattr(self,"desktop") and self.committed["counter"]:
-            self.desktop.counter.tick()
         now = self.now_for_location()
         self.scheduled_alert = True
         try:
@@ -3112,10 +3129,15 @@ class PrayerDesk:
             self.check_iqama(now)
         finally:
             self.scheduled_alert = False
+        if self.root.state() not in ("withdrawn","iconic") and self.current_page=="main":
+            self.update_next()
+        if self.counter_preview.winfo_ismapped():
+            self._preview_counter()
+        if hasattr(self,"desktop") and self.committed["counter"]:
+            self.desktop.counter.tick()
         if self.dhikr_schedule.ready() and self.active_banner is None and self.adhan_job is None:
             self._show_adhkar()
             self.dhikr_schedule.restart(self.committed)
-        self.root.after(1000, self.tick)
 
     def preview_adhkar(self):
         if self.banner_kind == "prayer" or self.adhan_job is not None:
@@ -3146,7 +3168,7 @@ class PrayerDesk:
         self._adhkar_note()
 
     def _new_banner(self, kind, width, height):
-        self._close_banner()
+        self._close_banner(finished=True)
         overlay = Toplevel(self.root)
         overlay.withdraw()
         overlay.overrideredirect(True)
@@ -3165,7 +3187,7 @@ class PrayerDesk:
         return overlay, canvas
 
     def show_alert(self, is_now: bool, prayer_ar: str | None = None, prayer_en: str | None = None,
-                   friday_stage: str | None = None, preview_minutes: int | None = None, iqama=None, prayer_target=None):
+                   friday_stage: str | None = None, preview_minutes: int | None = None, iqama=None, prayer_target=None, late=False):
         """Show a polished top banner that slides down and retracts upward."""
         lang = self.language.get()
         if not prayer_ar:
@@ -3176,94 +3198,113 @@ class PrayerDesk:
         prayer = self.display_prayer_name(prayer_en, prayer_ar, lang, prayer_target) if prayer_en else prayer_ar
         if prayer_en == "Prayer":
             prayer = tr(lang, "Prayer", "الصلاة", "la prière", "Gebet")
-        overlay, canvas = self._new_banner("prayer", glass_banner.WIDTH, glass_banner.HEIGHT)
-        try:
-            overlay.attributes("-alpha", 0.96)
-            hhmm = prayer_target.strftime("%H:%M") if prayer_target else self.timings.get(prayer_en)
-            if hhmm and friday_stage == "الأذان الأول":
-                first = datetime.strptime(hhmm, "%H:%M") - timedelta(minutes=FRIDAY_FIRST_ADHAN_MINUTES)
-                hhmm = first.strftime("%H:%M")
+        hhmm = prayer_target.strftime("%H:%M") if prayer_target else self.timings.get(prayer_en)
+        if hhmm and friday_stage == "الأذان الأول":
+            first = datetime.strptime(hhmm, "%H:%M") - timedelta(minutes=FRIDAY_FIRST_ADHAN_MINUTES)
+            hhmm = first.strftime("%H:%M")
+        if iqama is not None:
+            hhmm=iqama.strftime("%H:%M")
+            headline=f"باقي ٥ دقائق على إقامة {prayer}" if lang=="ar" else f"{prayer} iqamah in 5 minutes"
+            if is_now:
+                headline=f"أذان {prayer} · الإقامة بعد ٥ دقائق" if lang=="ar" else f"{prayer} now · Iqamah in 5 min"
+        elif friday_stage:
+            stage = "First adhan" if friday_stage == "الأذان الأول" else "Second adhan"
+            headline = f"{friday_stage} لصلاة الجمعة" if lang == "ar" else f"Jumu'ah · {stage}"
+        elif lang == "ar":
+            name = f"صلاة {prayer}" if prayer_en != "Prayer" else "الصلاة"
+            headline = f"حان الآن وقت {name}" if is_now else f"تبقّى على {name} {duration}"
+        else:
+            headline = f"It's time for {prayer}" if is_now else f"{prayer} in {duration}"
+        if lang in ("fr", "de"):
             if iqama is not None:
-                hhmm=iqama.strftime("%H:%M")
-                headline=f"باقي ٥ دقائق على إقامة {prayer}" if lang=="ar" else f"{prayer} iqamah in 5 minutes"
+                headline = (f"{prayer} · Iqama dans 5 min" if lang == "fr" else f"{prayer} · Iqama in 5 Min.")
                 if is_now:
-                    headline=f"أذان {prayer} · الإقامة بعد ٥ دقائق" if lang=="ar" else f"{prayer} now · Iqamah in 5 min"
+                    headline = ("Adhan · " + headline)
             elif friday_stage:
-                stage = "First adhan" if friday_stage == "الأذان الأول" else "Second adhan"
-                headline = f"{friday_stage} لصلاة الجمعة" if lang == "ar" else f"Jumu'ah · {stage}"
-            elif lang == "ar":
-                name = f"صلاة {prayer}" if prayer_en != "Prayer" else "الصلاة"
-                headline = f"حان الآن وقت {name}" if is_now else f"تبقّى على {name} {duration}"
+                first_call = friday_stage == "الأذان الأول"
+                headline = ("Vendredi · " + ("Premier adhan" if first_call else "Second adhan") if lang == "fr"
+                            else "Freitag · " + ("Erster Adhan" if first_call else "Zweiter Adhan"))
+            elif lang == "fr":
+                headline = f"Heure de {prayer}" if is_now else f"{prayer} dans {duration}"
             else:
-                headline = f"It's time for {prayer}" if is_now else f"{prayer} in {duration}"
-            if lang in ("fr", "de"):
-                if iqama is not None:
-                    headline = (f"{prayer} · Iqama dans 5 min" if lang == "fr" else f"{prayer} · Iqama in 5 Min.")
-                    if is_now:
-                        headline = ("Adhan · " + headline)
-                elif friday_stage:
-                    first_call = friday_stage == "الأذان الأول"
-                    headline = ("Vendredi · " + ("Premier adhan" if first_call else "Second adhan") if lang == "fr"
-                                else "Freitag · " + ("Erster Adhan" if first_call else "Zweiter Adhan"))
-                elif lang == "fr":
-                    headline = f"Heure de {prayer}" if is_now else f"{prayer} dans {duration}"
-                else:
-                    headline = f"Jetzt: {prayer}" if is_now else f"{prayer} in {duration}"
-            subline = format_clock(hhmm, lang) if hhmm else (tr(self.language.get(), "Preview", "معاينة", "Aperçu", "Vorschau"))
-            if iqama is not None:
-                subline=(tr(self.language.get(), "Iqamah ", "الإقامة ", "Iqama ", "Iqama "))+subline
-                if preview_minutes:
-                    subline+= tr(self.language.get(), " · Preview", " · تجربة", " · Aperçu", " · Vorschau")
-            if getattr(self, "estimated", False) and self.timings:
-                subline += tr(self.language.get(), " · Estimated", " · تقديري", " · Estimation", " · Geschätzt")
+                headline = f"Jetzt: {prayer}" if is_now else f"{prayer} in {duration}"
+        subline = format_clock(hhmm, lang) if hhmm else (tr(self.language.get(), "Preview", "معاينة", "Aperçu", "Vorschau"))
+        if iqama is not None:
+            subline=(tr(self.language.get(), "Iqamah ", "الإقامة ", "Iqama ", "Iqama "))+subline
+            if preview_minutes:
+                subline+= tr(self.language.get(), " · Preview", " · تجربة", " · Aperçu", " · Vorschau")
+        if getattr(self, "estimated", False) and self.timings:
+            subline += tr(self.language.get(), " · Estimated", " · تقديري", " · Estimation", " · Geschätzt")
+        scheduled = getattr(self, "scheduled_alert", False)
+        if late and is_now:
+            prayer_clock = format_clock(prayer_target.strftime("%H:%M"), lang) if prayer_target else subline
+            headline = tr(lang, f"{prayer} was at {prayer_clock}", f"كان وقت {prayer} الساعة {prayer_clock}",
+                          f"{prayer} était à {prayer_clock}", f"{prayer} war um {prayer_clock}")
+        toast = False
+        if scheduled and prefs.get("windows_toasts", True):
+            toast = prayer_calendar.toast(headline, subline,
+                lambda result: self._delivery(prayer_en or "Prayer", "toast", result))
+        try:
+            overlay, canvas = self._new_banner("prayer", glass_banner.WIDTH, glass_banner.HEIGHT)
+            overlay.attributes("-alpha", 0.96)
             progress = glass_banner.draw(canvas, is_now, lang, headline, subline,
                                          hhmm or self.now_for_location().strftime("%H:%M"), self.theme.get())
-        except (OSError, ValueError, TclError):
-            self._close_banner()
-            return
-        if getattr(self, "scheduled_alert", False) and prefs.get("windows_toasts", True):
-            prayer_calendar.toast(headline, subline)
-        self._start_prayer_banner(overlay, is_now, glass_banner.WIDTH, glass_banner.HEIGHT, progress, prayer_en)
+            self._start_prayer_banner(overlay, is_now, glass_banner.WIDTH, glass_banner.HEIGHT, progress, prayer_en)
+        except (OSError, RuntimeError, ValueError, TclError):
+            try:
+                self._close_banner(finished=True)
+            except TclError:
+                pass
+            if scheduled:
+                self._delivery(prayer_en or "Prayer", "banner", "Display failed")
+            audio = False if self.adhan_job is not None else self._play_prayer_audio(prefs, is_now, prayer_en)
+            return bool(toast or audio)
+        if scheduled:
+            self._delivery(prayer_en or "Prayer", "banner", "shown")
+        return True
 
     def _start_prayer_banner(self, overlay, is_now, width, height, progress=None, code=None):
-        prefs=self.committed if getattr(self,"scheduled_alert",False) else self.settings
+        prefs = self.committed if getattr(self, "scheduled_alert", False) else self.settings
         hold_ms = (prefs["prayer_notification_seconds"] if is_now else 5) * 1000
-        seconds = prefs["prayer_seconds"]
+        self._slide_banner(overlay, width, height, hold_ms, progress)
+        self._play_prayer_audio(prefs, is_now, code)
+
+    def _play_prayer_audio(self, prefs, is_now, code):
         choice = prefs.get("prayer_audio", {}).get(code, "default")
         mode = {"mute": "silent", "chime": "notes", "athan": "adhan"}.get(choice, prefs.get("at_sound"))
-        if winsound and prefs["prayer_sound"] and mode != "silent":
-            self.stop_adhan()
-            cue = "now" if is_now else "soon"
-            if is_now and mode == "adhan":
-                try:
-                    level = prefs["adhan_volume"]
-                    if level == 0:
-                        self._slide_banner(overlay, width, height, hold_ms, progress)
-                        return
-                    supplied = prefs.get("full_adhan_file") if choice == "athan" else ""
-                    if supplied:
-                        source = Path(supplied)
-                        if source.suffix.lower() != ".wav" or not source.is_file():
-                            raise ValueError("Athan WAV unavailable")
-                        import wave
-                        with wave.open(str(source), "rb") as wav:
-                            seconds = wav.getnframes() / wav.getframerate()
-                        winsound.PlaySound(str(source), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-                        self.adhan_job = self.root.after(round(seconds * 1000), self.stop_adhan)
-                        self.stop_audio.configure(state="normal")
-                        self._slide_banner(overlay, width, height, hold_ms, progress)
-                        return
-                    clip = Path(self.audio_folder.name) / f"{seconds}.wav"
-                    reminder_audio.scale_clip(glass_banner.ASSETS / "adhan_audio" / clip.name, clip, level)
-                    winsound.PlaySound(str(clip),
-                                       winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-                    self.adhan_job = self.root.after(seconds * 1000, self.stop_adhan)
-                    self.stop_audio.configure(state="normal")
-                except (OSError, RuntimeError, ValueError, EOFError):
-                    pass
-            if self.adhan_job is None:
-                threading.Thread(target=reminder_audio.play, args=(winsound, cue), daemon=True).start()
-        self._slide_banner(overlay, width, height, hold_ms, progress)
+        if not winsound or not prefs["prayer_sound"] or mode == "silent":
+            return False
+        scheduled = getattr(self, "scheduled_alert", False)
+        if not is_now and self.adhan_job is not None:
+            return False
+        self.stop_adhan()
+        if is_now and mode == "adhan":
+            level = prefs["adhan_volume"]
+            if level == 0:
+                return False
+            try:
+                supplied = prefs.get("full_adhan_file") if choice == "athan" else ""
+                seconds = prefs["prayer_seconds"]
+                source = Path(supplied) if supplied else glass_banner.ASSETS / "adhan_audio" / f"{seconds}.wav"
+                clip = Path(self.audio_folder.name) / ("full-adhan.wav" if supplied else f"{seconds}.wav")
+                duration = reminder_audio.scale_clip(source, clip, level) or seconds
+                winsound.PlaySound(str(clip), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                self.adhan_job = self.root.after(round(duration * 1000), self.stop_adhan)
+                self.stop_audio.configure(state="normal")
+                if scheduled:
+                    self._delivery(code or "Prayer", "audio", "Athan submitted")
+                return True
+            except (OSError, RuntimeError, ValueError, EOFError, TypeError, wave.Error):
+                if scheduled:
+                    self._delivery(code or "Prayer", "audio", "Athan unavailable. Trying chime.")
+        cue = "now" if is_now else "soon"
+
+        def play():
+            played = reminder_audio.play(winsound, cue)
+            if scheduled:
+                self._delivery(code or "Prayer", "audio", "chime played" if played else "audio output failed")
+        threading.Thread(target=play, name="Miqat prayer chime", daemon=True).start()
+        return True
 
     def _slide_banner(self, overlay, width, height, hold_ms, update_progress=None):
         screen_width = overlay.winfo_screenwidth()

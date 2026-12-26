@@ -33,7 +33,7 @@ class Overhaul(WindowTest):
         self.choose(a.sound_box, 1)
         self.assertFalse(m.SETTINGS_FILE.exists())
         with patch.object(a, "_slide_banner") as slide, patch.object(m, "winsound") as sound, \
-             patch.object(m.reminder_audio, "scale_clip"), patch.object(m.threading, "Thread"):
+             patch.object(m.reminder_audio, "scale_clip", return_value=9), patch.object(m.threading, "Thread"):
             def check(actual, ms):
                 a.show_alert(actual)
                 self.assertEqual(slide.call_args.args[3], ms)
@@ -74,16 +74,23 @@ class Overhaul(WindowTest):
         with patch.object(a, "show_alert") as show:
             a.tick()
             a.tick()
-            self.assertEqual(show.call_count, 1)
-            self.assertEqual(show.call_args.args[2], "Fajr")
-            self.assertEqual(show.call_args.kwargs["prayer_target"].minute, 3)
+            self.assertEqual(show.call_count, 2)
+            self.assertEqual([call.args[2] for call in show.call_args_list], ["Isha", "Fajr"])
+            self.assertTrue(all(not call.args[0] for call in show.call_args_list))
+            a.tick()
+            self.assertEqual(show.call_count, 2)
             now = datetime(2026, 12, 20, 0, 2, 29)
             a.tick()
-            self.assertEqual(show.call_count, 2)
+            self.assertEqual(show.call_count, 3)
             self.assertEqual(show.call_args.args[2], "Isha")
+            self.assertTrue(show.call_args.args[0])
             now = now.replace(minute=3, second=30)
             a.tick()
-            self.assertEqual(show.call_count, 2)
+            self.assertEqual(show.call_count, 4)
+            self.assertEqual(show.call_args.args[2], "Fajr")
+            self.assertTrue(show.call_args.kwargs["late"])
+            a.tick()
+            self.assertEqual(show.call_count, 4)
 
     def test_offset_rollover_and_dst(self):
         a = self.app

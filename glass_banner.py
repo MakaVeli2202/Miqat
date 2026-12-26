@@ -41,8 +41,6 @@ def _glass(is_now):
     # crop of the full image would leave only sky in this short banner.
     try:
         background = ASSETS / "Miqat-notification-bg.png"
-        if not background.is_file():
-            background = ASSETS / "prayer_background.png"
         with Image.open(background) as wallpaper:
             photo = ImageOps.fit(wallpaper.convert("RGB"), (190*s, h),
                                  method=Image.Resampling.LANCZOS,

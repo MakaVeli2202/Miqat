@@ -13,7 +13,7 @@ class IqamaTest(WindowTest):
             show.assert_not_called()
             a.check_iqama(now)
             a.check_iqama(now+timedelta(seconds=1))
-            show.assert_called_once_with(False,'العصر','Asr',iqama=now+timedelta(minutes=5))
+            show.assert_called_once_with(False,'العصر','Asr',iqama=now+timedelta(minutes=5),prayer_target=now-timedelta(minutes=15),late=False)
             a.iq_toggle.invoke()
             a.save_button.invoke()
             a.check_iqama(now+timedelta(days=1))
@@ -49,4 +49,4 @@ class IqamaTest(WindowTest):
         with patch.object(a,'show_alert') as show:
             a.tick()
             a.tick()
-            show.assert_called_once_with(True,'العصر','Asr',iqama=now+timedelta(minutes=5))
+            show.assert_called_once_with(True,'العصر','Asr',iqama=now+timedelta(minutes=5),prayer_target=now,late=False)

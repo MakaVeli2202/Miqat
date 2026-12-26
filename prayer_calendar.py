@@ -8,6 +8,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -249,13 +250,35 @@ def write_alerts(path, location, alerts):
     atomic(path, dict(location=location, alerts=[(d.isoformat(), code, kind)
                                                for d, code, kind in sorted(alerts)]))
 
-def toast(title, detail):
+_delivery_lock = threading.Lock()
+
+
+def record_delivery(path, prayer, channel, result):
+    """Keep a small local diagnostic history without locations or media paths."""
+    with _delivery_lock:
+        try:
+            try:
+                history = json.loads(path.read_text(encoding="utf8"))
+            except (OSError, ValueError):
+                history = []
+            if not isinstance(history, list):
+                history = []
+            history = history[-49:] + [{
+                "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "prayer": prayer, "channel": channel, "result": result,
+            }]
+            atomic(path, history)
+        except OSError:
+            pass
+
+def toast(title, detail, report=None):
     """Send a silent Windows toast under the installer-registered Miqat identity."""
     if os.name != "nt":
-        return
+        return False
     message = json.dumps([title, detail], ensure_ascii=True)
     literal = message.replace("'", "''")
     script = f"$items = ConvertFrom-Json -InputObject '{literal}'\n" + r"""
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
 $null = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime]
@@ -269,12 +292,20 @@ $audio.SetAttribute('silent', 'true')
 [void]$xml.DocumentElement.AppendChild($audio)
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Miqat.Desktop').Show($toast)
+[Console]::Write('MIQAT_TOAST_SUBMITTED')
 """
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     executable = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    try:
-        subprocess.Popen([str(executable), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=subprocess.CREATE_NO_WINDOW)
-    except OSError:
-        pass
+    def notify():
+        try:
+            process = subprocess.run([str(executable), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+                                     stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                                     creationflags=subprocess.CREATE_NO_WINDOW)
+            ok = process.returncode == 0 and b"MIQAT_TOAST_SUBMITTED" in process.stdout
+            if report:
+                report("submitted" if ok else "Windows rejected the request")
+        except (OSError, subprocess.TimeoutExpired):
+            if report:
+                report("Windows notification tool unavailable")
+    threading.Thread(target=notify, name="Miqat Windows notification", daemon=True).start()
+    return True

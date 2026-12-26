@@ -1,7 +1,6 @@
 """Local adhkar schedule and the compact reminder banner."""
 import math
 from ui_text import tr
-from home_view import FOOTER_PHRASES
 import random
 import time
 from tkinter import font
@@ -9,7 +8,75 @@ from tkinter import font
 from PIL import Image, ImageDraw, ImageTk
 
 
-PHRASES = tuple(zip(FOOTER_PHRASES["ar"], FOOTER_PHRASES["en"]))
+TRANSLATIONS = {
+    "en": (
+        "Glory and praise be to Allah, glory to Allah the Magnificent",
+        "Send blessings upon the Prophet",
+        "Glory and praise be to Allah",
+        "I seek Allah’s forgiveness and repent to Him",
+        "There is no power or strength except through Allah",
+        "Glory to Allah, praise to Allah, Allah is greatest",
+        "There is no god but Allah",
+        "Glory be to Allah, the Magnificent",
+        "All praise belongs to Allah",
+        "My Lord, increase me in knowledge",
+        "Allah is sufficient for me",
+        "My Lord, forgive me and have mercy on me",
+        "I put my trust in Allah",
+        "Allah is the Greatest",
+    ),
+    "ar": (
+        "سبحان الله وبحمده، سبحان الله العظيم",
+        "صلِّ على النبي ﷺ",
+        "سبحان الله وبحمده",
+        "أستغفر الله وأتوب إليه",
+        "لا حول ولا قوة إلا بالله",
+        "سبحان الله، والحمد لله، والله أكبر",
+        "لا إله إلا الله",
+        "سبحان الله العظيم",
+        "الحمد لله",
+        "ربِّ زدني علمًا",
+        "حسبي الله",
+        "ربِّ اغفر لي وارحمني",
+        "توكلت على الله",
+        "الله أكبر",
+    ),
+    "fr": (
+        "Gloire et louange à Allah, gloire à Allah le Magnifique",
+        "Prie pour que la bénédiction d’Allah soit sur le Prophète",
+        "Gloire et louange à Allah",
+        "Je demande pardon à Allah et me repens auprès de Lui",
+        "Il n’y a de force ni de puissance qu’en Allah",
+        "Gloire à Allah, louange à Allah, Allah est le plus grand",
+        "Il n’y a de divinité qu’Allah",
+        "Gloire à Allah le Magnifique",
+        "Toute louange revient à Allah",
+        "Seigneur, accrois mon savoir",
+        "Allah me suffit",
+        "Seigneur, pardonne-moi et fais-moi miséricorde",
+        "Je place ma confiance en Allah",
+        "Allah est le plus grand",
+    ),
+    "de": (
+        "Gepriesen und gelobt sei Allah, gepriesen sei Allah, der Erhabene",
+        "Bitte Allah um Segen für den Propheten",
+        "Gepriesen und gelobt sei Allah",
+        "Ich bitte Allah um Vergebung und wende mich Ihm reumütig zu",
+        "Es gibt keine Macht und keine Kraft außer durch Allah",
+        "Gepriesen sei Allah, Lob sei Allah, Allah ist am größten",
+        "Es gibt keinen Gott außer Allah",
+        "Gepriesen sei Allah, der Erhabene",
+        "Alles Lob gebührt Allah",
+        "Mein Herr, mehre mein Wissen",
+        "Allah genügt mir",
+        "Mein Herr, vergib mir und erbarme Dich meiner",
+        "Ich vertraue auf Allah",
+        "Allah ist am größten",
+    ),
+}
+
+
+PHRASES = tuple(zip(TRANSLATIONS["ar"], TRANSLATIONS["en"]))
 WIDTH, HEIGHT = 436, 78
 
 
@@ -27,7 +94,7 @@ class Schedule:
 
     def phrase(self, language):
         self.last = random.choice([p for p in PHRASES if p != self.last])
-        return FOOTER_PHRASES[language][PHRASES.index(self.last)]
+        return TRANSLATIONS[language][PHRASES.index(self.last)]
 
 
 def _backdrop(rtl):

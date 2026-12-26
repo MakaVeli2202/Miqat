@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('Miqat-mark.png', '.'), ('Miqat-brand-mark.png', '.'), ('Miqat-sidebar-bg.png', '.'), ('Miqat-notification-bg.png', '.'), ('Miqat-preferences-bg.png', '.'), ('Miqat-preferences-bg-v2.png', '.'), ('Miqat-ui-icons.png', '.'), ('Salati.ico','.'),('places.zip', '.'),  ('prayer_background.png', '.'), ('prayer_hero.png', '.'), ('hero_fajr.png', '.'), ('hero_dhuhr.png', '.'), ('hero_asr.png', '.'), ('hero_maghrib.png', '.'), ('hero_isha.png', '.'), ('Tajawal-Bold.ttf', '.'), ('OFL.txt', '.')],
+    datas=[('Miqat-mark.png', '.'), ('Miqat-brand-mark.png', '.'), ('Miqat-sidebar-bg.png', '.'), ('Miqat-notification-bg.png', '.'), ('Miqat-ui-icons.png', '.'), ('Salati.ico','.'),('places.zip', '.'),  ('Tajawal-Bold.ttf', '.'), ('OFL.txt', '.')],
     hiddenimports=['pystray._win32'],
     hookspath=[],
     hooksconfig={},

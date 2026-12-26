@@ -38,15 +38,19 @@ def cue_bytes(kind):
 def scale_clip(source, target, level):
     with wave.open(str(source), "rb") as audio:
         params = audio.getparams()
-        samples = array("h", audio.readframes(audio.getnframes()))
-    gain = min(100, max(0, level)) / 100
-    with wave.open(str(target), "wb") as result:
-        result.setparams(params)
-        result.writeframes(array("h", (round(v * gain) for v in samples)).tobytes())
+        gain = min(100, max(0, level)) / 100
+        if params.sampwidth != 2 or params.comptype != "NONE":
+            raise ValueError("Choose a 16-bit PCM WAV file.")
+        with wave.open(str(target), "wb") as result:
+            result.setparams(params)
+            while chunk := audio.readframes(8192):
+                result.writeframesraw(array("h", (round(v * gain) for v in array("h", chunk))).tobytes())
+        return params.nframes / params.framerate
 
 
 def play(winsound, kind):
     try:
         winsound.PlaySound(cue_bytes(kind), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
-    except RuntimeError:
-        pass
+        return True
+    except (RuntimeError, OSError):
+        return False

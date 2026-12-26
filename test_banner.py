@@ -51,11 +51,13 @@ class BannerTest(WindowTest):
 
     def test_audio(self):
         app = self.app
-        with patch.object(m, "winsound", object()), patch.object(m.threading, "Thread") as thread:
+        with patch.object(m, "winsound", object()) as sound, patch.object(m.threading, "Thread") as thread, patch.object(m.reminder_audio, "play") as play:
             app.test_soon_button.invoke()
-            self.assertEqual(thread.call_args.kwargs["args"][1], "soon")
+            thread.call_args.kwargs["target"]()
+            play.assert_called_with(sound, "soon")
             app.test_now_button.invoke()
-            self.assertEqual(thread.call_args.kwargs["args"][1], "now")
+            thread.call_args.kwargs["target"]()
+            play.assert_called_with(sound, "now")
             app.sound_toggle.invoke()
             self.assertTrue(m.load_settings()["prayer_sound"])
             app.save_button.invoke()
@@ -69,9 +71,10 @@ class BannerTest(WindowTest):
         self.choose(app.sound_box, 1)
         app.save_button.invoke()
         self.assertEqual(m.load_settings()["at_sound"], "adhan")
-        with patch.object(m, "winsound") as sound, patch.object(m.threading, "Thread") as thread:
+        with patch.object(m, "winsound") as sound, patch.object(m.threading, "Thread") as thread, patch.object(m.reminder_audio, "play") as play:
             app.test_soon_button.invoke()
-            self.assertEqual(thread.call_args.kwargs["args"][1], "soon")
+            thread.call_args.kwargs["target"]()
+            play.assert_called_with(sound, "soon")
             app.test_now_button.invoke()
             self.assertTrue(sound.PlaySound.call_args.args[0].endswith("6.wav"))
             app.stop_audio.invoke()
