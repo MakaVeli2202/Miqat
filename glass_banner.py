@@ -12,7 +12,7 @@ ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 WIDTH, HEIGHT = 518, 90
 SCALE = 4
 FONT_PATH = ASSETS / "Tajawal-Bold.ttf"
-ACCENTS = {False: "#96d2ff", True: "#80efd0"}
+ACCENTS = {False: "#96d2ff", True: "#E4C493"}
 
 
 @lru_cache(maxsize=1)
@@ -71,7 +71,7 @@ def banner_surface(is_now, theme):
     if theme != "light":
         neutral = base.convert("LA").convert("RGBA")
         return Image.blend(neutral, base, 0.12)
-    panel = ImageOps.colorize(base.convert("L"), "#ecf6f2", "#81ada8")
+    panel = ImageOps.colorize(base.convert("L"), "#faf5ec", "#b9a58b")
     panel.putalpha(base.getchannel("A"))
     return panel
 
@@ -112,7 +112,7 @@ def _dial(panel, hhmm):
 def draw(canvas, is_now, lang, headline, subline, hhmm, theme="dark"):
     panel = banner_surface(is_now, theme)
     light = theme == "light"
-    accent = ("#12665C" if is_now else "#18548A") if light else ACCENTS[is_now]
+    accent = ("#79552F" if is_now else "#18548A") if light else ACCENTS[is_now]
     _dial(panel, hhmm)
     canvas.photo = ImageTk.PhotoImage(panel.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS), master=canvas)
     canvas.create_image(0, 0, image=canvas.photo, anchor="nw")

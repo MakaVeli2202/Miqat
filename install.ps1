@@ -21,7 +21,7 @@ param([string]$Version = "latest")
     }
     $asset = $assets[0]
     $url = "https://github.com/$repo/releases/download/$tag/Miqat-Setup.exe"
-    if ($asset.browser_download_url -cne $url -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$') {
+    if ($asset.size -le 0 -or $asset.size -gt 192MB -or $asset.browser_download_url -cne $url -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$') {
         throw "Missing or invalid Miqat installer verification data."
     }
     $folder = Join-Path ([IO.Path]::GetTempPath()) ("Miqat-" + [guid]::NewGuid().ToString("N"))

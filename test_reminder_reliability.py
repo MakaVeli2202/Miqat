@@ -69,3 +69,20 @@ class ReminderReliabilityTest(WindowTest):
             self.assertTrue(app._play_prayer_audio(app.committed, True, "Maghrib"))
             thread.call_args.kwargs["target"]()
             play.assert_called_once_with(sound, "now")
+
+    def test_channel_exceptions_preserve_banner_and_deduplication(self):
+        import main as m
+        app = self.app
+        app.committed["windows_toasts"] = True
+        app.scheduled_alert = True
+        with (patch.object(m.prayer_calendar, "toast", side_effect=OSError) as toast,
+              patch.object(app, "_play_prayer_audio", side_effect=RuntimeError) as audio,
+              patch.object(app, "_slide_banner") as slide):
+            app.check_prayers(self.target)
+            self.assertTrue(app.last_alerts)
+            self.assertIsNotNone(app.active_banner)
+            app._close_banner()
+            app.check_prayers(self.target + timedelta(seconds=1))
+            toast.assert_called_once()
+            audio.assert_called_once()
+            slide.assert_called_once()

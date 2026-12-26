@@ -1,7 +1,5 @@
 name: Miqat Windows checks
 on:
-  push:
-    branches: ['miqat-scenes-1.5.10']
   pull_request:
   workflow_dispatch:
 permissions:

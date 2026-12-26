@@ -354,12 +354,12 @@ THEMES = {
         "warning": "#D8BA82", "danger": "#D98F91",
     },
     "light": {
-        "rail": "#FFFFFF", "page": "#F2F5F1", "card": "#FFFFFF", "row": "#F0F5F5",
-        "row_border": "#D6E3E3", "footer": "#FFFFFF", "switch": "#12665C", "switch_off": "#708493",
-        "bg": "#F2F5F1", "panel": "#FFFFFF", "panel2": "#E7EFEA",
+        "rail": "#FFFFFF", "page": "#F6F4F0", "card": "#FFFFFF", "row": "#F6F4F1",
+        "row_border": "#E3DDD5", "footer": "#FFFFFF", "switch": "#79552F", "switch_off": "#708493",
+        "bg": "#F6F4F0", "panel": "#FFFFFF", "panel2": "#EFEAE4",
         "field": "#FAFBFC", "border": "#D3D9E1", "text": "#1E2936",
-        "muted": "#526560", "accent": "#12665C", "on_accent": "#FFFFFF",
-        "accent2": "#815B23", "selection": "#175D57", "highlight": "#E9EFF5",
+        "muted": "#625E59", "accent": "#79552F", "on_accent": "#FFFFFF",
+        "accent2": "#815B23", "selection": "#66492D", "highlight": "#E9EFF5",
         "warning": "#8A6A31", "danger": "#A85F5F",
     },
 }
@@ -3242,8 +3242,11 @@ class PrayerDesk:
                           f"{prayer} était à {prayer_clock}", f"{prayer} war um {prayer_clock}")
         toast = False
         if scheduled and prefs.get("windows_toasts", True):
-            toast = prayer_calendar.toast(headline, subline,
-                lambda result: self._delivery(prayer_en or "Prayer", "toast", result))
+            try:
+                toast = prayer_calendar.toast(headline, subline,
+                    lambda result: self._delivery(prayer_en or "Prayer", "toast", result))
+            except (OSError, RuntimeError, ValueError):
+                self._delivery(prayer_en or "Prayer", "toast", "Submission failed")
         try:
             overlay, canvas = self._new_banner("prayer", glass_banner.WIDTH, glass_banner.HEIGHT)
             overlay.attributes("-alpha", 0.96)
@@ -3257,7 +3260,7 @@ class PrayerDesk:
                 pass
             if scheduled:
                 self._delivery(prayer_en or "Prayer", "banner", "Display failed")
-            audio = False if self.adhan_job is not None else self._play_prayer_audio(prefs, is_now, prayer_en)
+            audio = False if self.adhan_job is not None else self._try_prayer_audio(prefs, is_now, prayer_en)
             return bool(toast or audio)
         if scheduled:
             self._delivery(prayer_en or "Prayer", "banner", "shown")
@@ -3267,7 +3270,15 @@ class PrayerDesk:
         prefs = self.committed if getattr(self, "scheduled_alert", False) else self.settings
         hold_ms = (prefs["prayer_notification_seconds"] if is_now else 5) * 1000
         self._slide_banner(overlay, width, height, hold_ms, progress)
-        self._play_prayer_audio(prefs, is_now, code)
+        self._try_prayer_audio(prefs, is_now, code)
+
+    def _try_prayer_audio(self, prefs, is_now, code):
+        try:
+            return self._play_prayer_audio(prefs, is_now, code)
+        except (OSError, RuntimeError, ValueError, TclError):
+            if getattr(self, "scheduled_alert", False):
+                self._delivery(code or "Prayer", "audio", "Playback failed")
+            return False
 
     def _play_prayer_audio(self, prefs, is_now, code):
         choice = prefs.get("prayer_audio", {}).get(code, "default")

@@ -56,7 +56,7 @@ Install [Inno Setup](https://jrsoftware.org/isinfo.php), then run:
 .\.venv\Scripts\python.exe build_release.py --tag v1.5.1 --repo MakaVeli2202/Miqat --iscc ISCC.exe
 ```
 
-GitHub Actions builds and attaches `Miqat-Setup.exe`, `Miqat-Windows.zip`, and `Miqat-Source.zip` whenever a non-prerelease GitHub release is published.
+GitHub Actions builds and attaches `Miqat-Setup.exe`, `Miqat-Windows.zip`, and `Miqat-Source.zip` to a draft when the Windows build workflow is manually dispatched from main for an existing stable tag. Review the upgrade check and all three uploaded sizes and SHA-256 digests before approving publication.
 
 ## Data and privacy
 

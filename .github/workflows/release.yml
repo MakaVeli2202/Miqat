@@ -1,29 +1,29 @@
 name: Build Miqat for Windows
 on:
-  release:
-    types: [published]
+  push:
+    branches: ['miqat-scenes-1.5.10']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (v1.4.0)
+        description: Existing stable tag to stage as a draft
         required: true
         type: string
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: miqat-${{ github.event.release.tag_name || inputs.tag }}
+  group: miqat-${{ inputs.tag || 'v1.5.10' }}
   cancel-in-progress: false
 jobs:
-  publish:
-    if: github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !contains(github.event.release.assets.*.name, 'Miqat-Setup.exe'))
+  build:
+    timeout-minutes: 30
     runs-on: windows-2025
     env:
-      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      RELEASE_TAG: ${{ inputs.tag || 'v1.5.10' }}
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -42,9 +42,51 @@ jobs:
         shell: pwsh
         run: |
           python build_release.py --tag "$env:RELEASE_TAG" --repo "$env:GITHUB_REPOSITORY" --iscc "$env:RUNNER_TEMP\inno\tools\ISCC.exe"
-      - name: Attach the verified build to its release
+      - name: Verify upgrade on disposable Windows runner
+        run: python verify_upgrade.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-miqat
+          if-no-files-found: error
+          path: |
+            dist/Miqat-Setup.exe
+            dist/Miqat-Windows.zip
+            dist/Miqat-Source.zip
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-miqat
+          path: dist
+      - name: Stage and verify draft assets
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
         shell: pwsh
         run: |
-          gh release upload "$env:RELEASE_TAG" "dist/Miqat-Setup.exe" "dist/Miqat-Windows.zip" "dist/Miqat-Source.zip" --repo "$env:GITHUB_REPOSITORY"
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
+          $repo = $env:GITHUB_REPOSITORY
+          $files = @('dist/Miqat-Setup.exe','dist/Miqat-Windows.zip','dist/Miqat-Source.zip')
+          gh release create $tag @files --repo $repo --draft --verify-tag --title "Miqat $tag" --generate-notes
+          if ($LASTEXITCODE) { throw 'Draft creation failed' }
+          $id = gh release view $tag --repo $repo --json databaseId --jq .databaseId
+          if ($LASTEXITCODE) { throw "Draft lookup failed" }
+          $release = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
+          if (!$release.draft -or $release.prerelease -or $release.assets.Count -ne 3) { throw 'Unexpected release' }
+          foreach ($file in $files) {
+            $local = Get-Item $file
+            $asset = @($release.assets | Where-Object name -CEQ $local.Name)
+            $digest = 'sha256:' + (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($asset.Count -ne 1 -or $asset[0].state -ne 'uploaded' -or $asset[0].size -ne $local.Length -or $asset[0].digest -cne $digest) {
+              throw "Verification failed for $file"
+            }
+            Write-Output "$file $digest"
+          }
+          Write-Output "Verified draft pending publication approval $($release.html_url)"

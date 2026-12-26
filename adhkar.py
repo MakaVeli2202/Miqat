@@ -154,7 +154,7 @@ def draw_banner(canvas, phrase, lang, theme="dark"):
     canvas.create_image(0, 0, image=canvas.backdrop, anchor="nw")
     x, anchor = (WIDTH-82, "e") if rtl else (82, "w")
     canvas.create_text(x, 20, text=tr(lang, "Dhikr reminder", "تذكير بالأذكار", "Rappel de dhikr", "Dhikr-Erinnerung"),
-                       font=("Segoe UI", -14, "bold"), fill="#12665C" if light else "#90e2cd", anchor=anchor)
+                       font=("Segoe UI", -14, "bold"), fill="#79552F" if light else "#E4C493", anchor=anchor)
     face = font.Font(root=canvas, family="Tahoma" if rtl else "Segoe UI",
                      size=-22 if rtl else -18, weight="bold")
     while face.measure(phrase) > WIDTH - 100 and abs(face.cget("size")) > 14:
